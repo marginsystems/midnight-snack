@@ -21,7 +21,7 @@ import {LOOK, PHONE, files} from './phone.js'
 import {printSpines} from './spines.js'
 import {MATCHES, REACH, SAFE, START, blank, points, rules} from './rules.js'
 import {createFilm} from './film.js'
-import {breath, createFar} from './far.js'
+import {breath, createFar, glow} from './far.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
 const query = new URLSearchParams(location.search), coarse = matchMedia('(pointer:coarse)').matches, FREE = query.has('film') || import.meta.env.DEV && query.has('test')
@@ -111,7 +111,7 @@ function look(real) {
     const t = smoothstep(game.over, .9, 7), k = 1 - (1 - t) ** 2, a = cam.yaw + .5 * k, far = lerp(.09, 1.02, k * k), up = lerp(.028, .42, k * k)
     finale.to.lerpVectors(tmp.copy(hero.pos).setY(.02), tmp2.set(0, .1, -.05), k); finale.from.set(finale.to.x + Math.sin(a) * far, up, Math.min(.98, finale.to.z + Math.cos(a) * far)); cam.shot(finale.from, finale.to, 50, far * .6, far * 2 + .3, lerp(.9, .35, k), 0, clock); return
   }
-  cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0, beast: hunter.state === 'away' ? null : hunter.pos})
+  cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0, beast: hunter.state === 'away' ? null : hunter.pos, face: hunter.state === 'away' ? null : hunter.face})
   if (cam.gap > .02) { tmp.copy(hero.chest).setY(hero.chest.y + .007).applyMatrix4(camera.matrixWorldInverse); cutaway.value.set(tmp.x, tmp.y, tmp.z, .13 * cam.gap) }
 }
 // The edge of the picture glows on the side it will come from.
@@ -141,7 +141,7 @@ function tick(real) {
   puffs.uniforms.match.value.copy(fires.match.position); puffs.uniforms.glow.value = fires.match.intensity; puffs.update(dt); shade(); danger(real)
   audio.update(real, {threat: film ? film.threat : playing && !game.over ? clamp((.34 - hunter.pos.distanceTo(hero.pos)) * 3 + game.alarm * .6 + (game.burning ? 0 : .3), 0, 1) : 0, fire: flame.power * .6 + fires.teas.reduce((s, t) => s + t.level / (1 + t.at.distanceTo(hero.pos) * 14), 0) * .4, won: game.won})
   tmp.copy(playing || film ? hero.pos : title.to).setY(.01); if (hunter.pos.distanceTo(hero.pos) < .2) tmp.lerp(tmp2.copy(hunter.pos).setY(.01), .3); sky.follow(tmp, .14)
-  dust.time.value = breath.value = clock; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
+  dust.time.value = breath.value = clock; glow.value = 1 + 1.2 * fires.fairy; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
   tmp.subVectors(camera.position, hunter.eyes); eyesight.update(tmp.length() < .3 && tmp.normalize().dot(hunter.forward) > 0); draw(real)
 }
 const EXPOSURE = Number(query.get('ev')) || 2.1
@@ -165,7 +165,7 @@ async function start() {
   sky.rise(tmp.set(...level.moon).normalize(), level.moonEnergy, LOOK); scene.add(...sky.lights)
   const coming = loadWorld(level, renderer, n => { jobs.bytes = Math.min(1, n / total); tell() }, () => {}), kit = loadHero(); kit.then(() => { jobs.hero = 1; tell() }, () => {})
   const print = printSpines(PHONE ? 2048 : 4096); world = await coming.shape; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
-  hero = createHero(scene, world.bvh, await kit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); await frame()
+  hero = createHero(scene, world.bvh, await kit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); hero.others = hunter.bulk; await frame()
   flame = createFlame(scene, .0092, .0054); sparks = createSparks(scene); puffs = createPuffs(scene); dust = createDust(scene); glints = createGlints(scene, level); cam = createCamera(camera, world.bvh); eyesight = createMirror(renderer, scene, hunter.spider, moon)
   spare = MATCHES.map(([x, z, a], i) => { const m = createMatch(scene), at = new V(x, .0009, z); m.burn(1, false); m.mesh.castShadow = true; m.at = at.clone(); let gone = 0; return Object.assign(m, {taken: false, update(dt) { gone = damp(gone, m.taken ? 1 : 0, 14, dt); m.mesh.visible = gone < .98; m.mesh.position.copy(at); m.mesh.position.y += gone * .02; m.mesh.scale.setScalar(1 - gone); m.mesh.rotation.set(Math.PI / 2, 0, a) }}) })
   scene.add(world.scene); createLitter(scene, world.bvh); const far = createFar(scene); spines.value = await print; await looks; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); welcome()

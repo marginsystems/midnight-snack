@@ -118,7 +118,11 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
           ahead=false;
         }
         at=open;
-        if(hit>0.){vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);vec4 air=texture2D(fog,at);got=texture2D(frame,at).rgb*air.a+air.rgb;got*=min(1.,mix(gleam,9.,w.y)/max(got.r,max(got.g,max(got.b,.001))))*e.x*e.y;}
+        if(hit>0.){vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*.9*t/(far+t),.045);
+          // One ray in a hundred meets a small lamp far away, and that would be a bright dot in the varnish. So each looks around a little where it ends.
+          int looks=smear>.004?6:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+.5)/6.);o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
+            vec4 air=texture2D(fog,o);vec3 g=texture2D(frame,o).rgb*air.a+air.rgb;got+=g*min(1.,most/max(g.r,max(g.g,max(g.b,.001))));}
+          got*=e.x*e.y/float(looks);}
         c+=got*fresnel*wet;
       }
     }

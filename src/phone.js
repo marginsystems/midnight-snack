@@ -5,7 +5,7 @@
 export const isPhone = (search, coarse) => { const asked = new URLSearchParams(search).get('phone'); return asked === null ? coarse : asked !== '0' }
 export const LIGHTS = ['night', 'candles', 'fairy']
 // Scans that are seen from very close: their light and dark comes a second time, sharp and without colour, see tools/fine.mjs.
-export const FINE = ['tea_set_01', 'croissant', 'lemon'], fine = name => `fine-${name}.webp`
+export const FINE = ['tea_set_01', 'croissant', 'lemon', 'food_apple_01', 'food_pomegranate_01'], fine = name => `fine-${name}.webp`
 export const LOOKS = {
   full: {from: '', first: [1, 2], later: [3], dpr: 1.75, samples: 4, sun: 4096, close: 2048, film: 512, fire: 1024, taper: 512, fur: 1},
   phone: {from: 'phone/', first: [1], later: [2], dpr: 1.5, samples: 2, sun: 2048, close: 1024, film: 256, fire: 512, taper: 256, fur: .4}

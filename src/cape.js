@@ -12,22 +12,24 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
     if (i < W - 2) threads.push([k, k + 2, wide(j) * 2, .12]); if (j < H - 2) threads.push([k, k + W * 2, STEP * 2, .2]) // it bends, but not like paper
   }
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(at, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index)
-  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.42, .018, .012), roughness: .84, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 2.4}), before = cloth.onBeforeCompile
+  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.4, .017, .013), roughness: .8, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 2.4}), before = cloth.onBeforeCompile
   cloth.defines = {...cloth.defines, USE_UV: ''}
   cloth.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)
-    shader.fragmentShader = 'float relief = 0.;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.fragmentShader = 'float relief = 0., nap = 1.;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       { vec2 w = vUv * vec2(150., 190.); float far = 1. - smoothstep(.3, 1.3, length(fwidth(w))), weave = sin(w.x * 6.2832) * sin(w.y * 6.2832), edge = min(min(vUv.x, 1. - vUv.x) * .9, 1. - vUv.y), hem = smoothstep(.052, .046, edge) * smoothstep(.018, .024, edge);
         // The threads are too few to fall in folds, so the folds are drawn: narrow at the shoulders, wide at the hem.
-        float run = vUv.x * 27. + sin(vUv.y * 4.1 + vUv.x * 7.) * .9, fold = .5 + .5 * sin(run + .35 * sin(run * 2.3 + vUv.y * 3.)), deep = smoothstep(.02, .55, vUv.y); fold = mix(.6, fold, deep);
-        relief = fold * .62 * mix(.45, 1., vUv.y) + weave * far * .02; diffuseColor.rgb *= mix(.5, 1.16, fold);
+        float run = vUv.x * 29. + sin(vUv.y * 3.3 + vUv.x * 8.) * 1.3 + sin(vUv.x * 17.) * .5, fold = .5 + .5 * sin(run + .55 * sin(run * 1.7 + vUv.y * 2.4)), deep = smoothstep(.0, .5, vUv.y); fold = mix(.62, fold, mix(.35, 1., deep));
+        relief = fold * .95 * mix(.4, 1., vUv.y) + weave * far * .03; diffuseColor.rgb *= mix(.2, 1.2, smoothstep(.0, .72, fold)) * (1. - .34 * smoothstep(.72, 1., vUv.y)); nap = smoothstep(.1, .7, fold);
         diffuseColor.rgb *= 1. + .22 * weave * far; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .34, .09), hem * .85); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         normal = normalize(abs(det) * normal + sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * .001 * faceDirection); }`)
       .replace('#include <lights_fragment_end>', `
       #if NUM_POINT_LIGHTS > 0
-      { vec3 to = pointLights[ 0 ].position - geometryPosition; float d = length( to ); reflectedLight.directDiffuse += max( dot( -geometryNormal, to / d ), 0. ) * .55 * pointLights[ 0 ].color * getDistanceAttenuation( d, pointLights[ 0 ].distance, pointLights[ 0 ].decay ) * BRDF_Lambert( material.diffuseColor ) * vec3( 1., .5, .4 ); }
+      { vec3 to = pointLights[ 0 ].position - geometryPosition; float d = length( to ); reflectedLight.directDiffuse += max( dot( -geometryNormal, to / d ), 0. ) * .55 * pointLights[ 0 ].color * getDistanceAttenuation( d, pointLights[ 0 ].distance, pointLights[ 0 ].decay ) * BRDF_Lambert( material.diffuseColor ) * vec3( 1., .5, .4 );
+        // Wool has a nap: seen from the side its fibres stand in the light, so every fold has a soft bright flank.
+        float flank = 1. - abs( dot( geometryNormal, normalize( vViewPosition ) ) ); reflectedLight.directDiffuse += nap * flank * flank * flank * .16 * pointLights[ 0 ].color * getDistanceAttenuation( d, pointLights[ 0 ].distance, pointLights[ 0 ].decay ) * RECIPROCAL_PI * vec3( .85, .2, .12 ) * ( .35 + .65 * max( dot( geometryNormal, to / d ), 0. ) ); }
       #endif
       #include <lights_fragment_end>`)
   }

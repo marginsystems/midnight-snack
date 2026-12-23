@@ -12,6 +12,11 @@ import {createCape} from './cape.js'
 import {ACTORS} from './lens.js'
 
 const V = T.Vector3, {clamp, damp, lerp} = T.MathUtils, UP = new V(0, 1, 0)
+// Nobody walks through a spider. They slide along it, and whoever runs right into it goes round on one side.
+export function bump(pos, vel, {at, r}, dt) {
+  const x = pos.x - at.x, z = pos.z - at.z, d = Math.hypot(x, z) || 1e-6, deep = r + FAT - d; if (deep <= 0 || Math.abs(pos.y - at.y) > .03) return false
+  const push = Math.min(deep, Math.max(.15, Math.hypot(vel.x, vel.z) * 1.3) * dt), aside = (vel.x * z < vel.z * x ? -.7 : .7) * push; pos.x += (x * push + z * aside) / d; pos.z += (z * push - x * aside) / d; return true
+}
 export const TALL = .0254, SIZE = TALL / 1.8 // metres, and how much smaller than a person
 const CLIPS = ['Idle_Loop', 'Idle_Torch_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Roll', 'Interact', 'Hit_Chest', 'Death_Knockback']
 export const JOG = .074, SPRINT = .118, DODGE = {time: .56, far: .072}
@@ -55,7 +60,7 @@ export function createHero(scene, bvh, kit) {
   }
   const hand = bone('hand_r'), palm = bone('middle_01_r'), chest = bone('spine_03'), head = bone('Head'), match = createMatch(scene)
   const pos = new V(), vel = new V(), look = new V(), grip = new V(), tip = new V(), pole = new V(0, 1, 0), swing = new V(), aside = new V(), a = new V(), b = new V(), n = new V(), wish = new V(), ray = new T.Ray(), seg = new T.Line3(), box = new T.Box3(), hit = new V(), near = new V(), q = new T.Quaternion(), m = new T.Matrix4()
-  const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, aim: 0, low: .315, wick: new V(), held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), bones: {hand, chest, head}}
+  const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, aim: 0, low: .315, wick: new V(), held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), others: [], bones: {hand, chest, head}}
   const capsules = [['pelvis', [0, 0, 0], 'spine_03', 3], ['Head', [0, 0, 0], null, 3], ['thigh_l', [0, 0, 0], 'calf_l', 1.7], ['calf_l', [0, 0, 0], 'foot_l', 1.5], ['thigh_r', [0, 0, 0], 'calf_r', 1.7], ['calf_r', [0, 0, 0], 'foot_r', 1.5], ['upperarm_l', [0, 0, 0], 'lowerarm_l', 1.3], ['lowerarm_l', [0, 0, 0], 'hand_l', 1.3], ['upperarm_r', [0, 0, 0], 'lowerarm_r', 1.4], ['lowerarm_r', [0, 0, 0], 'hand_r', 1.5]]
   actor.updateMatrixWorld(true) // the spine has bones in between, so ends are measured and not read off
   s.solid = capsules.map(([on, from, to, r]) => ({on: bone(on), a: new V(...from), b: to ? bone(on).worldToLocal(bone(to).getWorldPosition(new V())) : new V(0, .16, 0), r}))
@@ -118,6 +123,7 @@ export function createHero(scene, bvh, kit) {
       } else if (s.state === 'light') { vel.multiplyScalar(Math.exp(-dt * 16)); face3(s.dir, 14, dt); if (s.since > .82) s.state = 'move' }
       else { vel.multiplyScalar(Math.exp(-dt * (s.state === 'dead' ? 6 : 5))); face3(a.copy(s.dir).negate(), 16, dt); if (s.state === 'hurt' && s.since > .5) s.state = 'move' }
       const before = b.copy(pos); let left = vel.length() * dt; const steps = Math.max(1, Math.ceil(left / .002)); for (let i = 0; i < steps; i++) { pos.addScaledVector(vel, dt / steps); clear() }
+      if (s.state !== 'dead') for (const o of s.others) if (bump(pos, vel, o, dt)) clear()
       ground(dt); s.speed = damp(s.speed, Math.hypot(pos.x - before.x, pos.z - before.z) / Math.max(dt, 1e-4), 18, dt)
       // Life size, at the origin: this is where the clips and the feet agree.
       rig.position.set(0, 0, 0); rig.quaternion.identity(); rig.scale.setScalar(1); rig.updateMatrixWorld(true)

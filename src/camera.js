@@ -3,10 +3,11 @@ import * as T from 'three'
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils, LEAST = .62 // it never comes closer than this part of its distance: what is still in the way then opens, see `cutaway`
 const BEAST = .042 // and this far away from the middle of the spider
 const BODY = [[-.0042, .017], [-.0036, .009], [0, .0165], [.0036, .009], [.0042, .017]] // how far to the side and how high, m
+const PAIR = {hero: .0092, face: .0105} // half as wide as whoever carries the match, and as the face of the spider, m
 const SKIN = .0064 // nearer than this to anything, and the corners of the picture would cut into it
 export function createCamera(camera, bvh) {
   const at = new V(), want = new V(), focus = new V(), dir = new V(), side = new V(), across = new V(), eye = new V(), probe = new V(), ray = new T.Ray(), noise = (t, s) => Math.sin(t * 13.1 + s) * .5 + Math.sin(t * 29.7 + s * 2.1) * .3 + Math.sin(t * 7.3 + s * 3.3) * .4
-  const s = {yaw: 0, pitch: .06, far: .079, fov: 47, near: .06, back: .2, open: .8, shake: 0, idle: 9, drift: 0, calm: 0, kick: 0, gap: 0}
+  const s = {yaw: 0, pitch: .06, far: .079, fov: 47, near: .06, back: .2, open: .8, shake: 0, idle: 9, drift: 0, calm: 0, kick: 0, gap: 0, aside: 0, pan: 0, hand: -1}
   let room = 1, slide = .0085, first = true; const wall = {}
   // How far back is free? Feel with a few rays, so the lens never ends up inside a book.
   function free(from, to, wide = .0034) {
@@ -20,12 +21,27 @@ export function createCamera(camera, bvh) {
     for (const [x, y] of BODY) { probe.copy(pos).addScaledVector(side, x); probe.y += y; ray.direction.subVectors(from, probe); const l = ray.direction.length(); ray.direction.divideScalar(l); ray.origin.copy(probe); const h = bvh.raycastFirst(ray, T.DoubleSide); if (h && h.distance < l) { if (x <= 0) left++; if (x >= 0) right++ } }
     return left > 1 || right > 1
   }
+  // Whoever walks towards the spider would stand right in front of its face. So the lens goes round to one side until both can be seen, and comes
+  // back when it is gone. The steering does not turn with it. Rather to the right, then it stands on the left: the match is in the right hand.
+  function pair(real, hero, face, far, tall) {
+    let to = 0, pan = 0
+    if (face) {
+      const x = face.x - hero.pos.x, z = face.z - hero.pos.z, off = Math.hypot(x, z), sin = Math.sin(s.yaw), cos = Math.cos(s.yaw), at = Math.atan2(x * cos - z * sin, -x * sin - z * cos) // seen over the hero's shoulder. Less than nothing is left
+      const near = smoothstep(off, .012, .024) * (1 - smoothstep(off, .24, .34)) * (1 - smoothstep(face.y, .026, .042)) * (1 - smoothstep(Math.abs(at), 1, 1.35))
+      if (near > 0) {
+        const wide = (PAIR.hero * (far + off) / far + PAIR.face) / off, need = more => Math.asin(clamp(wide + more, 0, .68)), left = Math.min(0, -need(slide / far) - at), right = Math.max(0, need(-slide / far) - at) // it stands a little to the right already
+        if (s.hand < 0 ? -left > right + .35 : right > -left + .2) s.hand = -s.hand
+        to = (s.hand < 0 ? left : right) * near; const seen = at + s.aside; pan = -Math.atan2(off * Math.sin(seen), far + off * Math.cos(seen)) * .42 * near * (1 - .4 * tall)
+      }
+    }
+    s.aside = first ? 0 : damp(s.aside, to, Math.abs(to) > Math.abs(s.aside) ? 5.5 : 2.6, real); s.pan = first ? 0 : damp(s.pan, pan, 3.2, real)
+  }
   const beside_ = p => { ray.origin.copy(p); ray.direction.copy(side); const h = bvh.raycastFirst(ray, T.DoubleSide); return h ? h.distance : 1 }
   return Object.assign(s, {
     turn(x, y, rate) { s.yaw -= x * rate; s.pitch = clamp(s.pitch + y * rate * .8, -.12, .95); s.idle = 0 },
     cut() { first = true },
     // Follows the hero. `threat` is the spider while it is about to jump: the view opens up to hold both of them.
-    follow(real, time, hero, {threat = null, tight = 0, beast = null} = {}) {
+    follow(real, time, hero, {threat = null, tight = 0, beast = null, face = null} = {}) {
       // On a tall screen there is no room beside the hero, and the thumbs cover what is at the bottom: they stand in the middle, and the view is wider.
       const tall = 1 - smoothstep(camera.aspect, .5, 1.2), beside = .0085 * (1 - .9 * tall); s.idle += real; const speed = Math.hypot(hero.vel.x, hero.vel.z)
       // Left alone, the view comes round behind whoever walks.
@@ -33,12 +49,13 @@ export function createCamera(camera, bvh) {
       s.calm = damp(s.calm, speed > .09 ? 1 : 0, 3, real); const far = lerp(s.far, s.far * 1.14, s.calm) * (1 - .3 * tight)
       // Whoever was eaten lies on the table, so then it looks down.
       want.copy(hero.pos); want.y += .0215; if (tight) want.lerp(dir.copy(hero.chest).setY(hero.pos.y + .0085), tight); focus.lerp(want, first ? 1 : 1 - Math.exp(-real * 13)); const lift = s.pitch + .16 * tight, high = Math.sin(lift), out = Math.cos(lift)
-      eye.set(Math.sin(s.yaw) * out, high, Math.cos(s.yaw) * out).multiplyScalar(far).add(focus); side.set(Math.cos(s.yaw), 0, -Math.sin(s.yaw))
+      pair(real, hero, tight ? null : face, far * (first ? 1 : room), tall); const view = s.yaw + s.aside
+      eye.set(Math.sin(view) * out, high, Math.cos(view) * out).multiplyScalar(far).add(focus); side.set(Math.cos(view), 0, -Math.sin(view))
       // Along a wall there is no room to stand beside whoever walks there. Right behind them there always is: they have just come through.
       const spare = clamp(Math.min(beside_(focus), beside_(eye)) - .0105, -beside, beside); slide = first ? spare : damp(slide, spare, spare < slide ? 14 : 4, real); eye.addScaledVector(side, slide); eye.y = Math.max(.0065, eye.y)
       // With an apple right beside the lens half of the picture is only a dark shape. So it feels to both sides, and unless the player is just turning it, it drifts to where there is room.
       if (!first && s.idle > .3 && !tight) {
-        let best = free(focus, eye, .013), to = 0; if (best < .97) for (const by of [.22, -.22, .45, -.45, .7, -.7]) { const a = s.yaw + by, k = free(focus, probe.set(Math.sin(a) * out * far, high * far, Math.cos(a) * out * far).add(focus).setY(Math.max(.0065, focus.y + high * far)), .013) - Math.abs(by) * .12; if (k > best + .04) { best = k; to = by } }
+        let best = free(focus, eye, .013), to = 0; if (best < .97) for (const by of [.22, -.22, .45, -.45, .7, -.7]) { const a = view + by, k = free(focus, probe.set(Math.sin(a) * out * far, high * far, Math.cos(a) * out * far).add(focus).setY(Math.max(.0065, focus.y + high * far)), .013) - Math.abs(by) * .12; if (k > best + .04) { best = k; to = by } }
         s.drift = damp(s.drift, to, 5, real)
       } else s.drift = damp(s.drift, 0, 9, real)
       s.yaw += s.drift * (1 - Math.exp(-real * 3.4))
@@ -48,7 +65,7 @@ export function createCamera(camera, bvh) {
       if (s.gap < .3) for (let i = 0; i < 2 && bvh.closestPointToPoint(at, wall, 0, SKIN); i++) { dir.subVectors(at, wall.point); const d = dir.length(); if (d < 1e-5) break; at.addScaledVector(dir, (SKIN - d) / d) }
       // It stands to the right of the hero and looks past them on the left, so they walk a little right of the middle.
       camera.position.copy(at); dir.copy(focus).addScaledVector(side, -slide * room).sub(at).normalize(); focus.y += .002; camera.up.set(0, 1, 0)
-      camera.lookAt(want.copy(at).add(dir)); focus.y -= .002
+      camera.lookAt(want.copy(at).add(dir)); focus.y -= .002; if (s.pan) { camera.rotateOnWorldAxis(camera.up, s.pan) }
       // Seen from its own height the room stands over whoever walks here, and the table is only the floor. From above it is a map.
       camera.rotateX(lerp(.128, -.02, tall) * (1 - smoothstep(s.pitch, .1, .5)) * (1 - tight))
       s.shake *= Math.exp(-real * 4.6); const k = s.shake * .03, hand = .0022; camera.rotateX(noise(time * .5, 1) * hand + noise(time * 2.4, 2) * k); camera.rotateY(noise(time * .43, 5) * hand + noise(time * 2.2, 7) * k); camera.rotateZ(noise(time * .37, 9) * hand * .6 + noise(time * 2, 3) * k * .7)

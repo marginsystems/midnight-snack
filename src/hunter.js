@@ -26,7 +26,9 @@ export function createHunter(scene, bvh, fur, events) {
   spider.root.traverse(o => o.layers.enable(ACTORS))
   let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {}})
   const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray()
-  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, strike: false, eyes, forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false}
+  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, strike: false, eyes, face: new V(), forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false}
+  // The two halves of its body, for whoever walks into it.
+  s.bulk = [[3.6, .0043], [-7.4, .0046]].map(([z, r]) => ({at: new V(0, 0, -9), z, r: r * BIG}))
   s.solid = spider.solid.map(({on, a, b, r}) => ({on, a, b, r: r * BIG}))
   const state = (name, time) => { s.state = name; s.since = 0; s.next = time }
   // How fast its own clock runs. Small animals live fast, so a large one would look like a toy at full speed.
@@ -39,12 +41,17 @@ export function createHunter(scene, bvh, fur, events) {
   const inside = p => { p.x = clamp(p.x, -.79, .79); p.z = clamp(p.z, -.42, .42); p.y = 0; return p }
   // Fear needs a face. Of all the places it could stand, it likes the ones the player is looking at (`eye`, `ahead`).
   const shown = p => { if (!s.eye) return 0; way.subVectors(p, s.eye).setY(0); const d = way.length(); if (d < .06) return 0; const k = smoothstep(way.dot(s.ahead) / d, .75, .88); return k && k * (sees(s.eye, c.copy(p).setY(.018)) ? 1 : .3) }
+  // But not right behind whoever it hunts, where their back covers its face. 1 is all of it.
+  const masked = (p, hero) => {
+    if (!s.eye) return 0; const hx = hero.pos.x - s.eye.x, hz = hero.pos.z - s.eye.z, d = Math.hypot(hx, hz) || 1, x = p.x - hero.vel.x * .4 - s.eye.x, z = p.z - hero.vel.z * .4 - s.eye.z, deep = (x * hx + z * hz) / d
+    return deep < d ? 0 : 1 - smoothstep(Math.abs(x * hz - z * hx) / d / deep, .11, .17)
+  }
   // How close to the hero does it come on its way to p?
   const past = (p, hero) => { way.subVectors(p, pos).setY(0); const l = way.lengthSq() || 1, t = clamp(((hero.pos.x - pos.x) * way.x + (hero.pos.z - pos.z) * way.z) / l, 0, 1); return Math.hypot(pos.x + way.x * t - hero.pos.x, pos.z + way.z * t - hero.pos.z) }
   // A place at `far` from the hero, off to one side, in the dark. Never inside the light of a tea light.
   function round(hero, far, turn, fires) {
     let best = null, most = -9; const from = Math.atan2(pos.x - hero.pos.x, pos.z - hero.pos.z)
-    for (let i = -6; i <= 6; i++) { const w = from + turn * s.side + i * .5, p = inside(a.set(hero.pos.x + hero.vel.x * .4 + Math.sin(w) * far, 0, hero.pos.z + hero.vel.z * .4 + Math.cos(w) * far)); let good = -Math.abs(i) * .12 - Math.abs(p.distanceTo(hero.pos) - far) * 5 + 1.1 * shown(p) - 1.6 * (1 - smoothstep(past(p, hero), .035, .075)); for (const f of fires) if (f.on && p.distanceTo(f.at) < f.reach + .03) good -= 5; if (good > most) { most = good; best = b.copy(p).clone() } }
+    for (let i = -6; i <= 6; i++) { const w = from + turn * s.side + i * .5, p = inside(a.set(hero.pos.x + hero.vel.x * .4 + Math.sin(w) * far, 0, hero.pos.z + hero.vel.z * .4 + Math.cos(w) * far)); let good = -Math.abs(i) * .12 - Math.abs(p.distanceTo(hero.pos) - far) * 5 + 1.1 * shown(p) - .8 * masked(p, hero) - 1.6 * (1 - smoothstep(past(p, hero), .035, .075)); for (const f of fires) if (f.on && p.distanceTo(f.at) < f.reach + .03) good -= 5; if (good > most) { most = good; best = b.copy(p).clone() } }
     return best
   }
   return Object.assign(s, {
@@ -91,7 +98,8 @@ export function createHunter(scene, bvh, fur, events) {
       a.copy(hero.chest).divideScalar(BIG); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); spider.root.updateMatrixWorld(true); spider.root.worldToLocal(a); const side = clamp(Math.atan2(a.x, Math.abs(a.z)) * .6, -.24, .24) * aware
       s.look = damp(s.look, side, 12, dt)
       spider.update(own, {grounded: body.mode === 'ground' || body.mode === 'push', push: body.mode === 'push', flight: body.airTime / Math.max(.02, body.flight), velocity: body.vel, surface: body.foothold, open: body.open, wave: s.wave, near: body.near, climb: body.haul, ready: s.ready, crouch: clamp(s.crouch, 0, 1), lookYaw: s.look, lookPitch: 0})
-      rig.scale.setScalar(BIG); rig.updateMatrixWorld(true); eyes.set(0, 1.2, 9.4).applyMatrix4(spider.head.matrixWorld); s.forward.copy(body.forward)
+      rig.scale.setScalar(BIG); rig.updateMatrixWorld(true); eyes.set(0, 1.2, 9.4).applyMatrix4(spider.head.matrixWorld); s.forward.copy(body.forward); for (const o of s.bulk) if (body.mode === 'air' || s.state === 'feast') o.at.y = -9; else o.at.set(0, .2, o.z).applyMatrix4(spider.root.matrixWorld)
+      if (s.state === 'dart') s.face.subVectors(hero.pos, goal).setY(0).setLength(.02).add(goal).setY(eyes.y); else s.face.copy(eyes) // where its face is, or is about to be
     },
     // Is the hero under its fangs?
     caught(hero) { return s.strike && body.mode === 'air' && eyes.distanceTo(hero.chest) < .021 || s.strike && pos.distanceTo(hero.chest) < .02 },

@@ -1,21 +1,32 @@
 // The other end of the room. It is always out of focus, so it only has to shine in the right places: a Christmas tree
-// with its lights on, a door left ajar, the clock on the fridge and a small night light by the wall. Without them there
-// would be nothing but a dark wall behind the flame as soon as the window is out of the picture.
+// with its lights on, a door left ajar with a wreath on it, fairy lights along the walls, a lamp between the jam jars, the
+// clock on the fridge. Without them there would be nothing but a dark wall behind the flame as soon as the window is out
+// of the picture.
 import * as T from 'three'
 import {lit} from './light.js'
-import {DOOR, NIGHT, STAR, TANK, TREE} from './lamps.js'
+import {DOOR, NIGHT, SHELF, TANK, TREE} from './lamps.js'
 
 const V = T.Vector3, {lerp} = T.MathUtils, WALL = {left: -1.75, right: 1.75, far: 2.3, floor: -.76}
 const FRIDGE = {z: 1.42, wide: .62, deep: .3, high: 1.72}
-export const breath = {value: 0}
+export const breath = {value: 0}, glow = {value: 1} // the time, and how bright the fairy lights on the walls are
 
 // Always the same tree: every number is drawn from one row.
 let seed = 11; const lot = () => (seed = seed * 16807 % 2147483647) / 2147483647
 const KINDS = [[.6, [1, .5, .15]], [.76, [1, .075, .03]], [.88, [.1, .5, 1]], [.95, [.12, .85, .3]], [1.01, [1, .2, .42]]]
+const SEEN = 'varying vec2 vQ;void main(){vQ=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
+const WREATH = {x: DOOR.x + DOOR.wide / 2 + .39, y: .56, z: WALL.far - .05, r: .15}
 const flat = (w, h, color, x, y, z, turn = 0) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({color: new T.Color(...color), side: T.DoubleSide})); m.position.set(x, y, z); m.rotation.y = turn; return m }
 
+// Many small bulbs, each breathing at its own pace. bulbs: {at, color, power}
+function shining(bulbs, bright, size = .0078) {
+  const n = bulbs.length, glass = new T.MeshBasicMaterial(), balls = new T.InstancedMesh(new T.IcosahedronGeometry(size, 1), glass, n), when = new Float32Array(n), m = new T.Matrix4(), c = new T.Color()
+  glass.onBeforeCompile = shader => { Object.assign(shader.uniforms, {breath, bright}); shader.vertexShader = 'uniform float breath;attribute float when;varying float vGlow;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow=.78+.3*sin(breath*(.5+when*.9)+when*40.);'); shader.fragmentShader = 'uniform float bright;varying float vGlow;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb*=vGlow*bright;') }
+  bulbs.forEach((b, i) => { balls.setMatrixAt(i, m.makeTranslation(b.at)); balls.setColorAt(i, c.setRGB(...b.color).multiplyScalar(26 * b.power)); when[i] = lot() })
+  balls.geometry.setAttribute('when', new T.InstancedBufferAttribute(when, 1)); balls.frustumCulled = false; return balls
+}
+
 function tree() {
-  const root = new T.Group(), n = 210, bulbs = [], round = y => TREE.wide * (1 - (y - TREE.from) / (TREE.to - TREE.from)) ** .92, m = new T.Matrix4(), c = new T.Color()
+  const root = new T.Group(), n = 210, bulbs = [], round = y => TREE.wide * (1 - (y - TREE.from) / (TREE.to - TREE.from)) ** .92
   for (let i = 0; i < n; i++) {
     const t = ((i + .5) / n) ** 1.35, y = lerp(TREE.from + .05, TREE.to - .05, t), a = i * 2.39996 + lot() * .7, r = round(y) * (.92 + .16 * lot()), k = lot(), [, color] = KINDS.find(([to]) => k < to)
     bulbs.push({at: new V(TREE.x + Math.cos(a) * r, y - .03 * lot(), TREE.z + Math.sin(a) * r), color, power: .55 + .9 * lot()})
@@ -27,10 +38,7 @@ function tree() {
     for (let i = 0; i < count; i++) for (const q of [p.set(TREE.x, y + high, TREE.z), rim[(i + 1) % count], rim[i]]) { at.push(q.x, q.y, q.z); tint.push(...light(q)) }
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); g.setAttribute('color', new T.Float32BufferAttribute(tint, 3)); root.add(new T.Mesh(g, new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide})))
-  const glass = new T.MeshBasicMaterial(), balls = new T.InstancedMesh(new T.IcosahedronGeometry(.0078, 1), glass, n), when = new Float32Array(n)
-  glass.onBeforeCompile = shader => { shader.uniforms.breath = breath; shader.vertexShader = 'uniform float breath;attribute float when;varying float vGlow;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow=.78+.3*sin(breath*(.5+when*.9)+when*40.);'); shader.fragmentShader = 'varying float vGlow;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb*=vGlow;') }
-  bulbs.forEach((b, i) => { balls.setMatrixAt(i, m.makeTranslation(b.at)); balls.setColorAt(i, c.setRGB(...b.color).multiplyScalar(26 * b.power)); when[i] = lot() })
-  balls.geometry.setAttribute('when', new T.InstancedBufferAttribute(when, 1)); balls.frustumCulled = false; root.add(balls)
+  root.add(shining(bulbs, {value: 1}))
   const star = new T.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .022 : .055; star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r) }
   const top = new T.Mesh(new T.ShapeGeometry(star), new T.MeshBasicMaterial({color: new T.Color(9, 4.6, 1.5), side: T.DoubleSide})); top.position.set(TREE.x, TREE.to + .02, TREE.z); top.lookAt(0, .1, 0); root.add(top); return root
 }
@@ -40,9 +48,37 @@ function door() {
   const root = new T.Group(), {x, wide, high} = DOOR, y = WALL.floor + high / 2, z = WALL.far - .012, slit = new T.PlaneGeometry(wide, high, 3, 8), p = slit.attributes.position, tint = []
   for (let i = 0; i < p.count; i++) { const u = p.getX(i) / wide + .5, v = p.getY(i) / high + .5, k = (.5 + 2.5 * Math.exp(-(((v - .66) / .2) ** 2))) * (.35 + .9 * u); tint.push(k, k * .5, k * .17) }
   slit.setAttribute('color', new T.Float32BufferAttribute(tint, 3)); const gap = new T.Mesh(slit, new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide})); gap.position.set(x, y, z)
-  // The door itself stands in its own shade, and only its edge and the frame catch some of it.
-  const leaf = new T.Group(); leaf.add(flat(.78, high, [.034, .044, .066], .39, 0, 0), flat(.035, high, [.3, .15, .05], .016, 0, .002), flat(.5, .62, [.018, .024, .037], .4, .5, .002), flat(.42, .54, [.03, .039, .058], .4, .5, .004), flat(.5, .78, [.018, .024, .037], .4, -.38, .002), flat(.42, .7, [.03, .039, .058], .4, -.38, .004)); leaf.position.set(x + wide / 2, y, z - .02); leaf.rotation.y = -.12
-  root.add(gap, leaf, flat(.09, high + .09, [.11, .075, .052], x - wide / 2 - .045, y + .045, z - .004), flat(.09, high + .09, [.04, .052, .078], x + wide / 2 + .82, y + .045, z - .004), flat(1.1, .09, [.05, .055, .072], x + .41, WALL.floor + high + .045, z - .004)); return root
+  // Dark wood with two panels. The bulbs round the frame light its edges, and the wreath what is round the wreath.
+  const leaf = new T.Mesh(new T.PlaneGeometry(.78, high), new T.ShaderMaterial({side: T.DoubleSide, uniforms: {bright: glow}, vertexShader: SEEN, fragmentShader: `uniform float bright;varying vec2 vQ;
+    float box(vec2 c,vec2 h){vec2 d=abs(vQ-c)-h;return max(d.x,d.y);}
+    void main(){float a=box(vec2(0.,.5),vec2(.25,.32)),b=box(vec2(0.,-.38),vec2(.25,.39)),d=min(abs(a),abs(b)),in_=step(min(a,b),0.);vec3 wood=vec3(.2,.085,.04)*(1.-.62*smoothstep(.024,.004,d))*(1.-.22*in_);
+      float side=exp(-(.42-abs(vQ.x))*8.)+exp(-(1.02-vQ.y)*8.),ring=length(vQ-vec2(0.,${(WREATH.y - y).toFixed(3)}));
+      gl_FragColor=vec4(wood*(vec3(1.,.5,.18)*(side*.62+1.5*exp(-abs(ring-${WREATH.r})*13.))*bright+vec3(.045,.075,.13))+vec3(.3,.15,.05)*smoothstep(.033,.02,vQ.x+.39),1.);}`}))
+  leaf.position.set(x + wide / 2 + .39, y, z - .03); leaf.rotation.y = -.05
+  const paint = [.21, .115, .05]; root.add(gap, leaf, flat(.09, high + .09, paint, x - wide / 2 - .045, y + .045, z - .004), flat(.09, high + .09, paint, x + wide / 2 + .82, y + .045, z - .004), flat(1.1, .09, paint, x + .41, WALL.floor + high + .045, z - .004)); return root
+}
+
+// Twigs tied to a ring, with a red bow.
+function wreath() {
+  const root = new T.Group(), {x, y, z, r} = WREATH, at = [], tint = [], put = (a, far, d, c) => { at.push(Math.cos(a) * far, Math.sin(a) * far, d); tint.push(...c) }
+  for (let i = 0; i < 130; i++) { const a = i / 130 * Math.PI * 2, far = r + (lot() - .5) * .05, long = (.045 + .035 * lot()) * (i % 2 ? 1 : -1), k = .5 + lot(), c = [.052 * k, .06 * k, .018 * k]; put(a - .05, far, -.02, c); put(a + .05, far, -.02, c); put(a + .16, far + long, -.03, [.012 * k, .02 * k, .01 * k]) }
+  for (const s of [-1, 1]) for (const [u, v] of [[.075, .035], [.05, -.085]]) { const p = [[0, 0], [s * u, v + .024], [s * (u - .012), v - .03]]; for (const [px, py] of p) { at.push(px, py - r, -.045); tint.push(.62, .03, .018) } }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); g.setAttribute('color', new T.Float32BufferAttribute(tint, 3)); const twigs = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide})); twigs.position.set(x, y, z); root.add(twigs); return root
+}
+
+// Fairy lights: round the frame of the door, on the wreath, and in long bows along the walls.
+function garland() {
+  const bulbs = [], warm = () => [1, .5 + .1 * lot(), .16 + .06 * lot()], hang = (from, to, sag, gap, power) => {
+    const a = new V(...from), b = new V(...to), n = Math.round(a.distanceTo(b) / gap)
+    for (let i = 0; i <= n; i++) { if (lot() < .05) continue; const t = i / n, p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t) + .02 * lot(); p.x += (lot() - .5) * .012; p.z += (lot() - .5) * .012; bulbs.push({at: p, color: warm(), power: power * (.6 + .7 * lot())}) }
+  }
+  const l = DOOR.x - DOOR.wide / 2 - .045, r = DOOR.x + DOOR.wide / 2 + .82, top = WALL.floor + DOOR.high + .045, z = WALL.far - .035
+  hang([l, -.3, z], [l, top, z], 0, .098, .42); hang([l + .09, top, z], [r - .09, top, z], .03, .098, .42); hang([r, top, z], [r, -.3, z], 0, .098, .42)
+  for (let i = 0; i < 24; i++) { const a = (i + .3 * lot()) / 24 * Math.PI * 2, far = WREATH.r + (lot() - .5) * .03; bulbs.push({at: new V(WREATH.x + Math.cos(a) * far, WREATH.y + Math.sin(a) * far, WREATH.z - .05), color: warm(), power: .3 + .25 * lot()}) }
+  const left = WALL.left + .03, right = WALL.right - .03
+  hang([left, 1.02, .08], [left, .96, -.98], .24, .1, .4); hang([right, .98, -.98], [right, 1.0, -.1], .2, .1, .34); hang([right, 1.0, -.1], [right, .97, .84], .22, .1, .4)
+  hang([SHELF.x + .13, SHELF.board + .012, .2], [SHELF.x + .13, SHELF.board + .012, .6], .045, .05, .2)
+  return shining(bulbs, glow)
 }
 
 // It reads midnight, of course.
@@ -76,12 +112,16 @@ function tank() {
   return root
 }
 
-// A star of folded paper with a bulb in it: every other fold turns away from the light.
-function star() {
-  const {x, y, z, size} = STAR, at = [], tint = [], n = 9, put = (r, a, d, k) => { at.push(Math.cos(a) * r, Math.sin(a) * r, d); tint.push(4.6 * k, (.62 + .5 * k) * k * 1.5, .16 * k * k) }
-  for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const a = Math.PI / 2 + i / n * Math.PI * 2, k = s > 0 ? 1 : .5; put(0, 0, size * .3, 1.15 * k); put(size * (i % 2 ? .82 : 1), a, 0, .3 * k); put(size * .42, a + s * Math.PI / n, size * .08, .8 * k) }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); g.setAttribute('color', new T.Float32BufferAttribute(tint, 3))
-  const m = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide})), root = new T.Group(); m.position.set(x, y, z); m.rotation.y = Math.PI / 2 - .15; root.add(m, Object.assign(flat(.004, 1.2, [.02, .012, .01], x, y + size + .6, z, Math.PI / 2))); return root
+// A small lamp with a paper shade on the shelf, and this summer's jam on the board above it.
+function shelf() {
+  const root = new T.Group(), {x, y, z, board} = SHELF
+  const shade = new T.Mesh(new T.CylinderGeometry(.058, .092, .135, 28, 1, true), new T.ShaderMaterial({side: T.DoubleSide, vertexShader: 'varying vec3 vP;varying vec3 vN;void main(){vP=position;vN=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 vP;varying vec3 vN;void main(){float up=vP.y/.135+.5,face=abs(normalize(vN).z),k=(.45+.75*exp(-pow((up-.42)/.3,2.)))*(.5+.5*face)*(1.-.35*smoothstep(.06,.02,min(up,1.-up)));gl_FragColor=vec4(vec3(3.1,1.36,.42)*k,1.);}'}))
+  shade.position.set(x, y, z); const pool = new T.Mesh(new T.PlaneGeometry(1.1, .8), new T.ShaderMaterial({transparent: true, depthWrite: false, blending: T.AdditiveBlending, vertexShader: SEEN, fragmentShader: 'varying vec2 vQ;void main(){float d=length(vQ*vec2(.9,1.1));gl_FragColor=vec4(vec3(1.,.46,.15)*.0036/(d*d+.012)*smoothstep(.42,.08,d),1.);}'}))
+  pool.position.set(WALL.left + .055, y, z); pool.rotation.y = Math.PI / 2; root.add(pool, shade, Object.assign(flat(.018, .13, [.05, .025, .01], x, y - .12, z, Math.PI / 2)))
+  // Glass in front of a light: brightest where it is thin, and the lid is dark.
+  const jam = [[.05, .046, .12, [1.5, .5, .06]], [.17, .04, .1, [1.15, .07, .05]], [.268, .05, .135, [.95, .62, .1]], [.375, .042, .105, [.5, .05, .16]]]
+  for (const [u, r, h, [cr, cg, cb]] of jam) { const m = new T.Mesh(new T.PlaneGeometry(r * 2, h), new T.ShaderMaterial({uniforms: {tint: {value: new V(cr, cg, cb)}, half_: {value: new T.Vector2(r, h / 2)}}, transparent: true, vertexShader: SEEN, fragmentShader: 'uniform vec3 tint;uniform vec2 half_;varying vec2 vQ;void main(){vec2 q=vQ/half_;float lid=step(.74,q.y),body=smoothstep(1.,.93,abs(q.x)*(1.+.1*smoothstep(.5,.75,q.y))),k=.13+.3*pow(abs(q.x),3.)+.38*exp(-pow((q.y+.2)/.42,2.));gl_FragColor=vec4(mix(tint*k,vec3(.05,.025,.01),lid),body);}'})); m.position.set(x + .03, board + .008 + h / 2, z + .2 - u); m.rotation.y = Math.PI / 2; root.add(m) }
+  return root
 }
 
 // It snows, and the street is asleep.
@@ -95,4 +135,4 @@ function outside() {
   root.add(snow); return root
 }
 
-export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), fridge(), lamp(), tank(), star(), outside()); scene.add(root); return root }
+export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), lamp(), tank(), shelf(), outside()); scene.add(root); return root }

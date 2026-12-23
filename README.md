@@ -38,6 +38,8 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 - When the spider raises its front legs, it is about to pounce. Roll.
 - Two bites and you are breakfast.
 
+![The whole kitchen table with all the lights on: books, cake, croissant, tea set, and next to the tipped cup a tiny figure with a match and a spider](docs/kitchen.jpg)
+
 ## Inside the game
 
 | What you see | How it works |
@@ -46,8 +48,11 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | A match that lights the room | [One live point light](src/fire.js) with real shadows, a flame drawn in a shader, and a stick that chars as it burns. |
 | Candles | The baked glow fades in with the flame. A second live light draws [only the shadows of things that move](src/lens.js). |
 | Light in the air | [Fog marched through the moon's and the match's shadow maps](src/lens.js), so beams have edges, with [drifting noise](src/mist.js) in it. |
+| The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
+| Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
 | Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. |
+| A face you can always see | When the spider is in front of you, [the lens swings round](src/camera.js) until both eyes are clear of your back. Your steering does not turn with it. |
 | Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. |
 | The red cape | [Cloth in 221 points](src/cape.js), held at the shoulders, pushed out by the body, and lit through by the flame. |
 | Frames that hold still | [Each picture is blended with the ones before it](src/steady.js). The bones of both figures are followed, so nothing smears. |

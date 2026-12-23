@@ -202,7 +202,9 @@ export function mixProbes(tea, fairy) {
   for (let i = 0; i < cells * 4; i += 4) { for (let q = 0; q < 3; q++) { A[i + q] = a[i + q] * 127.5 + 128; B[i + q] = c[i + q] * s } A[i + 3] = a[i + 3] * s; B[i + 3] = c[i + 3] * s }
   field.probeA.value.needsUpdate = field.probeB.value.needsUpdate = true; field.probeRange.value = range
 }
-export const probeGLSL = `
+// What comes right up to the lens turns its dark side to it, and half the picture would be a black hole. So a weak, cold light stands at the lens. It reaches no further than a finger.
+const lens = `vec3 atLens(vec3 to, vec3 n){float d=length(to);return vec3(.052,.07,.098)*smoothstep(.12,.025,d)*(.3+.7*max(dot(n,to/d),0.));}\n`
+export const probeGLSL = lens + `
 #define FILL .045
 uniform highp sampler3D probeA, probeB;
 uniform vec3 probeOrigin, probeStep, probeCount;
@@ -247,6 +249,7 @@ export function lit(material, {bounceScale = 1, still = false, spill = .1, edge 
         vec3 wn = geometryNormal * mat3(viewMatrix);
         reflectedLight.indirectDiffuse = material.diffuseColor * bounce(at, wn) * ${bounceScale.toFixed(3)};
         #ifndef STILL
+        reflectedLight.indirectDiffuse += (material.diffuseColor + .05) * atLens(cameraPosition - at, wn);
         reflectedLight.directDiffuse += (material.diffuseColor * .8 + .03) * outline(wn, normalize(cameraPosition - at)) * ${edge.toFixed(2)};
         #if NUM_POINT_LIGHTS > 0
         { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round = dot(geometryNormal, to / d) * .5 + .5;
@@ -325,7 +328,10 @@ const surfaces = {
     relief=n*.012*a+k*.0035*b;shade=1.+(n-.5)*.14*a+(k-.5)*.12*b;rub=(n-.5)*.14*a+smoothstep(.62,.9,k)*.12*b;`,
   // An apple polished on a sleeve: the skin is smooth, it only rolls a little, and here and there the bloom is still on it.
   skin: `float px=length(fwidth(mm)),a=seen(px*.5),b=seen(px*5.),n=grain(mm*.4),k=grain(mm*5.),dull=smoothstep(.5,.85,grain(mm*.17));
-    relief=n*.06*a+k*.0016*b;shade=1.+(k-.5)*.1*b;even=.86;slick=.72-.34*dull;rub=smoothstep(.66,.9,k)*.08*b;`,
+    diffuseColor.rgb=scanned(map,vMapUv,diffuseColor.rgb,1.);{float l0=dot(diffuseColor.rgb,vec3(.3,.6,.1));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.026,.018)*(.62+2.4*l0)+vec3(.5,.36,.2)*smoothstep(.16,.42,l0),.6);}relief=n*.06*a+(mark-1.)*.02+k*.0016*b;shade=1.+(k-.5)*.1*b;even=.86;slick=.72-.34*dull;rub=smoothstep(.66,.9,k)*.08*b;`,
+  // A pomegranate is bound in leather too: a hard rind with fine pores, worn shiny where it was carried about, and brown where it rubbed on its neighbours.
+  rind: `float px=length(fwidth(mm)),a=seen(px*.5),b=seen(px*1.6),c=seen(px*5.),n=grain(mm*.3),k=grain(mm*5.),dull=smoothstep(.42,.8,grain(mm*.12));vec2 c0=b>0.?cells(mm*.95+.5*grain(mm*.6)):vec2(.4,.8);float net=smoothstep(.0,.3,c0.y-c0.x),pore=smoothstep(.2,.07,c0.x)*smoothstep(.4,.7,grain(mm*.37+4.));
+    diffuseColor.rgb=scanned(map,vMapUv,diffuseColor.rgb,1.2);relief=n*.22*a+(mark-1.)*.05+net*.018*b-pore*.05*b+k*.003*c;shade=(1.-(1.-net)*.16*b)*(1.-pore*.42*b)*(1.+(k-.5)*.14*c);even=.6;slick=.58-.36*dull;rub=pore*.2+smoothstep(.6,.9,k)*.1*c;`,
   glaze: `float px=length(fwidth(mm)),a=seen(px*.8),b=seen(px*4.),n=grain(mm*.8),k=grain(mm*4.),dust=smoothstep(.83,.93,k);
     relief=n*.006*a+dust*.008*b;shade=1.-dust*.1*b+(n-.5)*.05*a;rub=dust*.3*b+(n-.5)*.05*a;`,
   // Old china: ink and gold under a glaze that has crackled, smooth as water where it has not.
@@ -342,16 +348,16 @@ const surfaces = {
   plain: `float px=length(fwidth(mm)),a=seen(px*1.5),b=seen(px*5.),n=grain(mm*1.5),k=grain(mm*5.);
     relief=n*.008*a+k*.004*b;shade=1.+(n-.5)*.12*a+(k-.5)*.12*b;rub=(k-.5)*.1*b;`,
   // An open crumb: round air pockets of every size, from as big as a head down to a pinprick, each with a paler rim.
-  cake: `float px=length(fwidth(mm)),a=seen(px*.3),b=seen(px*.7),c=seen(px*1.9),d=seen(px*6.),big=grain(mm*.16),lump=grain(mm*.42),k=grain(mm*6.5);vec3 q=mm+2.4*vec3(grain(mm*.31),grain(mm*.31+9.),grain(mm*.31+17.));
-    float c0=a>0.?cells(q*.27).x:1.,c1=b>0.?cells(q*.72+5.).x:1.,c2=c>0.?cells(q*1.9+2.).x:1.,r0=.12+.36*grain(mm*.11+3.),r1=.08+.4*grain(mm*.23+6.),hole=smoothstep(r0,r0-.15,c0)*a,pit=smoothstep(r1,r1-.17,c1)*b,pore=smoothstep(.36,.16,c2)*c;
-    relief=big*1.1*a+lump*.4*a-hole*1.2-pit*.45-pore*.11+k*.02*d;shade=(1.+(big-.5)*.5*a+(lump-.5)*.35*a)*(1.-hole*.6)*(1.-pit*.46)*(1.-pore*.26)*(1.+(k-.5)*.3*d)*(1.+.4*a*smoothstep(r0+.12,r0,c0)*(1.-hole));rub=(k-.5)*.2*d+hole*.1-.06;
+  cake: `float px=length(fwidth(mm)),a=seen(px*.3),b=seen(px*.7),c=seen(px*1.9),d=seen(px*6.),big=grain(mm*.16),lump=grain(mm*.42),k=grain(mm*6.5);vec3 q=mm+1.1*vec3(grain(mm*.31),grain(mm*.31+9.),grain(mm*.31+17.));diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),diffuseColor.rgb,.62)*vec3(2.5,2.02,1.42);
+    float c0=a>0.?cells(q*.3).x:1.,c1=b>0.?cells(q*.85+5.).x:1.,c2=c>0.?cells(q*2.3+2.).x:1.,r0=.04+.34*grain(mm*.11+3.),r1=.12+.38*grain(mm*.23+6.),hole=smoothstep(r0,r0-.15,c0)*a,pit=smoothstep(r1,r1-.17,c1)*b,pore=smoothstep(.36,.16,c2)*c;
+    relief=big*.42*a+lump*.2*a-hole*.9-pit*.36-pore*.1+k*.02*d;shade=(1.+(big-.5)*.16*a+(lump-.5)*.2*a)*(1.-hole*.5)*(1.-pit*.42)*(1.-pore*.3)*(1.+(k-.5)*.3*d)*(1.+.4*a*smoothstep(r0+.12,r0,c0)*(1.-hole));rub=(k-.5)*.2*d+hole*.1-.06;
     // The scan has its cream on top, where nobody this small can see it. So it ran down the side while it was warm: 47 places round the rim, each drop with its own length.
-    vec2 hub=mm.xz-vec2(-70.1,-100.4);float turn0=atan(hub.y,hub.x)*7.4803+.21,at0=floor(turn0),top=117.+4.*grain(vec2(turn0*.6,3.)),ice=top-mm.y;
+    vec2 hub=mm.xz-vec2(-70.1,-100.4);float turn0=atan(hub.y,hub.x)*7.4803+.21,at0=floor(turn0),top=117.+4.*grain(vec2(turn0*.6,3.)),ice=top-mm.y,half0=5.4;
     for(int i=-1;i<=1;i++){float n0=mod(at0+float(i),47.),far0=speck(vec2(n0,1.)),wide0=mix(3.4,6.2,speck(vec2(n0,2.))),end0=top-mix(5.,62.,far0*far0),y0=mm.y-end0;
-      float drop=length(vec2((turn0-at0-float(i)-.5-(speck(vec2(n0,3.))-.5)*.34)*14.,min(y0,0.)))-wide0*(.86+.36*exp(-pow(y0/wide0*.8,2.))),near0=max(5.-abs(ice-drop),0.)/5.;ice=min(ice,drop)-near0*near0*1.25;}
-    float thick=clamp(-ice/3.4,0.,1.),round0=sqrt(thick*(2.-thick)),iced=smoothstep(.1,-max(.3,px*.7),ice)*smoothstep(.84,.62,(normalize(vNormal)*mat3(viewMatrix)).y);
-    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.55*exp(-max(ice,0.)/1.7)),vec3(.9,.84,.73),iced);even=iced*.97;milk=slick=iced;
-    relief=mix(relief,round0*2.1+grain(mm*.13)*.8,iced);shade=mix(shade,.86+.14*round0,iced);rub=mix(rub,0.,iced);`,
+      float own0=wide0*(.86+.36*exp(-pow(y0/wide0*.8,2.))),drop=length(vec2((turn0-at0-float(i)-.5-(speck(vec2(n0,3.))-.5)*.34)*14.,min(y0,0.)))-own0,near0=max(5.-abs(ice-drop),0.)/5.;half0=mix(half0,min(own0*1.04,5.4),smoothstep(1.2,-1.2,drop-ice));ice=min(ice,drop)-near0*near0*1.25;}
+    float thick=clamp(-ice/half0,0.,1.),round0=thick*(2.-thick)*.8+.2*sqrt(thick*(2.-thick)),iced=smoothstep(.1,-max(.3,px*.7),ice)*smoothstep(.84,.62,(normalize(vNormal)*mat3(viewMatrix)).y);
+    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.55*exp(-max(ice,0.)/1.7)),vec3(.86,.93,1.),iced);even=iced*.97;slick=iced;milk=iced*smoothstep(0.,.42,thick);
+    relief=mix(relief,round0*2.9+grain(mm*.13)*.8,iced);shade=mix(shade,.7+.3*round0,iced);rub=mix(rub,0.,iced);`,
   // The scan of the board is stretched round its sides, so there the fibres are drawn anew: long, thin and with open pores.
   board: `vec3 out0=normalize(vNormal)*mat3(viewMatrix);vec2 g=vec2(dot(mm,normalize(vec3(out0.z,1e-4,-out0.x))),mm.y),wide0=fwidth(g);float px=length(fwidth(mm)),side=smoothstep(.8,.5,abs(out0.y)),thin=mix(px,max(wide0.y,wide0.x*.09),side),a=seen(thin*.9),b=seen(thin*2.6),c=seen(px*6.),n=grain(mm*2.),k=grain(mm*6.);
     float bend=grain(vec2(g.x*.018,g.y*.12))*9.,band=grain(vec2(g.x*.012,g.y*.55+bend)),fibre=grain(vec2(g.x*.07,g.y*2.3+bend)),fine=grain(vec2(g.x*.24,g.y*6.2+bend)),pore=smoothstep(.68,.95,grain(vec2(g.x*.16+7.,g.y*4.4+bend)))*(.35+.65*fibre);
@@ -370,8 +376,8 @@ const surfaces = {
   // Pressed sugar: crystals packed together, each with a flat face of its own that flashes at its own angle.
   sugar: `float px=length(fwidth(mm)),a=seen(px*1.1),b=seen(px*1.7),c=seen(px*6.5),lump=grain(mm*.45),n=grain(mm*1.3),fine=grain(mm*6.5);
     vec3 g=askew*mm*1.9,i0=floor(g-.5),own=vec3(0.);float d1=9.,d2=9.,face=0.;for(int i=0;i<8;i++){vec3 o=i0+vec3(i&1,(i>>1)&1,i>>2),h=vec3(speck(o),speck(o+31.),speck(o+57.)),v=g-o-.5-(h-.5)*.84;float d=dot(v,v);if(d<d1){d2=d1;d1=d;own=h;face=dot(v,fract(h*7.3)-.5);}else d2=min(d2,d);}
-    float gap=smoothstep(.16,.0,sqrt(d2)-sqrt(d1)),flash=smoothstep(.9,.98,fract(own.x*9.+dot(normalize(vViewPosition),vec3(3.1,2.3,1.7))));
-    relief=lump*.3+n*.05*a+(face*.13-gap*.02)*b+fine*.01*c;shade=(1.-gap*.13*b)*(1.+(own.y-.5)*.2*b)*(1.+(n-.5)*.16*a)+flash*.7*b;rub=-flash*.6*b;`,
+    float gap=smoothstep(.16,.0,sqrt(d2)-sqrt(d1)),flash=smoothstep(.965,.995,fract(own.x*9.+dot(normalize(vViewPosition),vec3(3.1,2.3,1.7))))*smoothstep(.34,.1,sqrt(d1))*c;
+    relief=lump*.22+n*.035*a+(face*.085-gap*.012)*b+fine*.006*c;shade=(1.-gap*.1*b)*(1.+(own.y-.5)*.1*b)*(1.+(n-.5)*.1*a)*(1.+(fine-.5)*.12*c)*1.2+flash*.9*b;rub=-flash*.5*b;`,
   // Bound in leather a long time ago: grain like dry earth, finer grain inside it, stains, and high places rubbed smooth.
   leather: `float px=length(fwidth(mm)),a=seen(px*.8),b=seen(px*2.3),stain=grain(mm*.13),k=grain(mm*6.);vec2 c0=a>0.?cells(mm*.86+.7*grain(mm*.5)):vec2(0.,1.),c1=b>0.?cells(mm*2.2+9.):vec2(0.,1.);float fold=smoothstep(0.,.32,c0.y-c0.x),fine=smoothstep(0.,.36,c1.y-c1.x);
     relief=fold*.05*a+fine*.018*b+k*.003*b;shade=mix(1.,.6+.4*fold,a)*mix(1.,.8+.2*fine,b)*(.82+.36*stain);rub=(stain-.5)*.3-fold*.1*a;
@@ -384,20 +390,28 @@ const surfaces = {
       float rubbed=cord*smoothstep(.45,.75,wear)*.5;diffuseColor.rgb=mix(mix(dye0[n0]*(.7+.6*stain),vec3(.36,.2,.11),rubbed),vec3(.98,.68,.26),gilt);bound=1.;even=1.;
       relief=relief*(1.-gilt*.7)+cord*1.5-gilt*.05;shade=mix(shade*(1.-.45*grime),.8+.4*k,gilt);}`,
   // The edge of a thick book: sheet upon sheet, never quite level.
-  paper: `float py=max(fwidth(mm.y),length(fwidth(mm.xz))*.06),a=seen(py*1.2),b=seen(py*4.2),w=mm.x+mm.z,sag=grain(vec2(w*.03,mm.y*.1))*3.,bundle=grain(vec2(w*.02,mm.y*1.2+sag)),sheet=grain(vec2(w*.05,mm.y*4.2+sag*3.));
-    relief=bundle*.1*a+sheet*.03*b;shade=(1.+(bundle-.5)*.5*a+(sheet-.5)*.6*b)*(.9+.2*grain(mm*.2));rub=0.;`,
+  paper: `float py=max(fwidth(mm.y),length(fwidth(mm.xz))*.06),a=seen(py*1.2),b=seen(py*4.2),w=mm.x+mm.z,sag=grain(vec2(w*.03,mm.y*.1))*1.6,bundle=grain(vec2(w*.012,mm.y*1.6+sag)),sheet=grain(vec2(w*.02,mm.y*5.4+sag*3.4)),fine0=grain(vec2(w*.03,mm.y*11.+sag*7.)),c=seen(py*8.5),sewn=smoothstep(.07,.0,abs(fract(mm.y*.31+sag*.31)-.5))*a;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.58,.44)*(.55+.9*dot(diffuseColor.rgb,vec3(.3,.6,.1))),.62);relief=bundle*.05*a+sheet*.03*b+fine0*.012*c-sewn*.09;shade=(1.+(bundle-.5)*.2*a+(sheet-.5)*.5*b+(fine0-.5)*.42*c)*(1.-sewn*.34)*(.9+.2*grain(mm*.2));rub=0.;`,
   // The side of the box that lights matches: rows of grit, with the marks of the ones that were struck.
   striker: `float px=length(fwidth(mm)),a=seen(px*1.8),k=grain(mm*6.);vec2 h=mm.xz*1.5;h.x+=.5*mod(floor(h.y),2.);float dot0=smoothstep(.42,.3,length(fract(h)-.5));relief=dot0*.05*a+k*.01;shade=1.+dot0*.9*a+(k-.5)*.4;`,
   // Split wood: it never breaks straight.
   splint: `vec2 g=vUv*50.;float px=length(fwidth(mm)),a=seen(px*3.),b=seen(px*8.),fibre=grain(vec2(g.x*5.5,g.y*.28)),fine=grain(vec2(g.x*15.,g.y*.7)),dark=smoothstep(.68,.92,grain(vec2(g.x*4.+3.,g.y*.13)));
     relief=(fibre*.05+dark*-.03)*a+fine*.014*b;shade=(1.+(fibre-.5)*.5*a+(fine-.5)*.36*b)*(1.-dark*.35*a)*(.85+.3*grain(vec2(g.x*2.,g.y*.05)));rub=(fine-.5)*.1;`,
-  // A cup of thin aluminium, pressed into folds and dented by whoever opened the packet.
-  tin: `float px=length(fwidth(mm)),a=seen(px*.7),b=seen(px*5.),wall=smoothstep(.75,.35,abs((normalize(vNormal)*mat3(viewMatrix)).y)),low=smoothstep(14.9,8.5,mm.y)*smoothstep(-.2,2.2,mm.y),fold=pow(.5+.5*sin(vUv.x*6.2832*9.),.75),dent=grain(mm*.19),smear=grain(vec3(mm.x*.6,mm.y*2.4,mm.z*.6)),k=grain(mm*6.);
-    relief=wall*(fold*.3*low*a+dent*.8)+k*.004*b;shade=1.-(1.-fold)*.3*wall*low*a-(smear-.5)*.2;rub=(smear-.5)*.26+(k-.5)*.1*b-.1;`
+  // A cup of thin aluminium, dented by whoever opened the packet. Its folds are in `pressed`.
+  tin: `float px=length(fwidth(mm)),b=seen(px*5.),wall=smoothstep(.75,.35,abs((normalize(vNormal)*mat3(viewMatrix)).y)),smear=grain(vec3(mm.x*.6,mm.y*2.4,mm.z*.6)),k=grain(mm*6.);
+    relief=wall*grain(mm*.16)*.3+k*.004*b;shade=1.-(smear-.5)*.2;{ vec2 o=folds(mm);shade*=mix(1.,.42+.7*smoothstep(-1.,-.1,sin(o.x)),o.y); }rub=(smear-.5)*.2+(k-.5)*.1*b-.04;`
 }
+// The folds of a pressed cup run round it. Their slope is worked out and not measured between two pixels, and it only ever turns sideways, so nothing tears where they run out under the rim.
+const folding = `vec2 folds(vec3 mm){vec2 o=mm.xz-teaAt[0].xz*1000.;for(int i=1;i<3;i++){vec2 q=mm.xz-teaAt[i].xz*1000.;if(dot(q,q)<dot(o,o))o=q;}
+  float t=atan(o.y,o.x);return vec2(t*58.+1.1*sin(t*7.)+.8*sin(t*17.+1.7),smoothstep(14.4,11.6,mm.y)*smoothstep(-.1,1.2,mm.y)*seen(length(fwidth(mm))*.95)*smoothstep(18.7,19.,length(o)));}\n`
+const pressed = `{ vec3 mm = (cameraPosition - vViewPosition * mat3(viewMatrix)) * 1000., wn = normal * mat3(viewMatrix); vec2 o = mm.xz - teaAt[0].xz * 1000.; for (int i = 1; i < 3; i++) { vec2 q = mm.xz - teaAt[i].xz * 1000.; if (dot(q, q) < dot(o, o)) o = q; }
+    float turnd = atan(o.y, o.x), px = length(fwidth(mm)), low = smoothstep(14.4, 11.6, mm.y) * smoothstep(-.1, 1.2, mm.y) * smoothstep(.75, .35, abs(wn.y));
+    float w = folds(mm).x, slope = cos(w) * (.62 + .38 * sin(turnd * 23. + .6)); slope = slope * .34 + .07 * sin(turnd * 211. + mm.y * .12) * seen(px * 2.2);
+    vec2 out2 = normalize(o); normal = normalize(normal + (viewMatrix * vec4(-out2.y, 0., out2.x, 0.)).xyz * slope * low * seen(px * .95)); }`
+
 const OWN = {label: 'label', 'box paper': 'card', strike: 'striker', splint: 'splint', tin: 'tin', carrot_cake: 'cake', wooden_cutting_board: 'board', sugar: 'sugar', book_encyclopedia_set_01_cover: 'leather', book_encyclopedia_set_01_paper: 'paper'}
-export const SHARP = /^(china|crust|zest)$/ // these come with a grey picture of their own, see FINE in phone.js
-export const kind = name => OWN[name] || (/table wood/.test(name) ? 'table' : /crumbs/.test(name) ? 'crumb' : /cutting|bowl|spoon|shelves|floor/.test(name) ? 'wood' : /croissant/.test(name) ? 'crust' : /cake/.test(name) ? 'crumb' : /apple|pomegranate/.test(name) ? 'skin' : /lemon/.test(name) ? 'zest' : /kiwi/.test(name) ? 'peel' : /tea_set/.test(name) ? 'china' : /vase|jug|pot_enamel/.test(name) ? 'glaze' : 'plain')
+export const SHARP = /^(china|crust|zest|skin|rind)$/ // these come with a grey picture of their own, see FINE in phone.js
+export const kind = name => OWN[name] || (/table wood/.test(name) ? 'table' : /crumbs/.test(name) ? 'crumb' : /cutting|bowl|spoon|shelves|floor/.test(name) ? 'wood' : /croissant/.test(name) ? 'crust' : /cake/.test(name) ? 'crumb' : /apple/.test(name) ? 'skin' : /pomegranate/.test(name) ? 'rind' : /lemon/.test(name) ? 'zest' : /kiwi/.test(name) ? 'peel' : /tea_set/.test(name) ? 'china' : /vase|jug|pot_enamel/.test(name) ? 'glaze' : 'plain')
 
 // Static surfaces: the atlas already holds sky and bounce light, so the
 // environment only supplies reflections, dimmed where the bake is dark.
@@ -410,7 +424,7 @@ export function baked(material, atlas, range) {
   material.lightMapIntensity = range * Math.PI
   material.onBeforeCompile = shader => {
     shader.uniforms.cutaway = cutaway; shader.uniforms.turn = turn; shader.uniforms.blockers = blockers; shader.uniforms.spines = spines; if (sharp) shader.uniforms.fine = fines[material.name]; Object.assign(shader.uniforms, fires)
-    shader.fragmentShader = `#define BAKED\nuniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,spines;uniform vec3 warm,candleGlow,candle,nearest,tea,teaAt[3];float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    shader.fragmentShader = `#define BAKED\nuniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,spines;uniform vec3 warm,candleGlow,candle,nearest,tea,teaAt[3];float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       ${surface === 'table' ? '' : `if (cutaway.w > 0.) { vec3 p = -vViewPosition; float t = dot(p, cutaway.xyz) / dot(cutaway.xyz, cutaway.xyz);
         float open = length(p - cutaway.xyz * t) / (cutaway.w * min(1., (1. - t) * 4.));
         if (t < .94 && smoothstep(1.2, .5, open) > fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))))) discard; }`}`)
@@ -424,9 +438,12 @@ export function baked(material, atlas, range) {
       ${/^wax/.test(material.name) ? `{ vec3 p = cameraPosition - vViewPosition * mat3(viewMatrix); for (int i = 0; i < 3; i++) { vec3 d = p - teaAt[i]; totalEmissiveRadiance += vec3(1., .36, .075) * tea[i] * (1.5 * exp(-length(d) / .0052) + .22 * exp(-length(d) / .014)); } }` : ''}`)
       // Plus, where three.js has minus: vViewPosition points from the surface to the eye, so both tangents are negated.
       .replace('#include <normal_fragment_maps>', `${surface === 'table' ? T.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv ).xyz', 'along( normalMap, vNormalMapUv )') : /^(peel|zest|crust)$/.test(surface) ? T.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv ).xyz', `texture2D( normalMap, vNormalMapUv, ${surface === 'crust' ? '1.' : '1.9'} ).xyz`) : '#include <normal_fragment_maps>'}
-      ${surface === 'table' ? 'normal = normalize(mix(normal, nonPerturbedNormal, wet.y * .97));' : /^(board|cake|leather|skin|china|zest)$/.test(surface) ? 'normal = normalize(mix(normal, nonPerturbedNormal, even));' : ''}
+      ${surface === 'table' ? 'normal = normalize(mix(normal, nonPerturbedNormal, wet.y * .97));' : /^(board|cake|leather|skin|rind|china|zest)$/.test(surface) ? 'normal = normalize(mix(normal, nonPerturbedNormal, even));' : ''}
+      ${surface === 'tin' ? pressed : ''}
       ${close ? `{ vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
-        normal = normalize(abs(det) * normal + sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * .001); }` : ''}`)
+        // Where two kinds of surface meet, the height jumps from one pixel to the next. No slope is steeper than about fifty degrees, so nothing glitters along an edge.
+        vec2 rise = vec2(dFdx(relief), dFdy(relief)), most = vec2(length(px), length(py)) * 1200.; rise = clamp(rise, -most, most);
+        normal = normalize(abs(det) * normal + sign(det) * (rise.x * r1 + rise.y * r2) * .001); }` : ''}`)
       .replace('#include <lights_fragment_maps>', T.ShaderChunk.lights_fragment_maps
         .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '').replace('vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );', `vec4 lightMapTexel = texture2D( lightMap, vLightMapUv ); lightMapTexel.rgb *= lightMapTexel.rgb * vec3(${NIGHT.join()}); // stored as its square root, see tools/lights.py`)
         + `
@@ -443,6 +460,7 @@ export function baked(material, atlas, range) {
           #endif
         }
         vec3 bulbs = texture2D(fairy, vLightMapUv).rgb; irradiance += (burn.x + burn.y + burn.z) * warm + bulbs * bulbs * fairyGlow;
+        ${surface === 'table' ? '' : 'irradiance += PI * atLens(cameraPosition - spot, bent);'}
         // The far lamps are too weak for shadows of their own. Where the night does not get in, they do not either.
         float nook = clamp(dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)) * ${(range * 7).toFixed(4)}, .3, 1.);
         ${LAMPS.filter(l => l.light).map(({at, light}) => `{ vec3 l = vec3(${at.map(v => v.toFixed(3)).join()}) - spot; float d2 = dot(l, l); irradiance += vec3(${light.map(v => v.toFixed(4)).join()}) * nook * max(0., dot(bent, l) / sqrt(d2) * .85 + .15) / (d2 + .03); }`).join('\n        ')}
@@ -458,7 +476,7 @@ export function baked(material, atlas, range) {
           if (q < r * r * 40.) open *= 1. - .92 * clamp(dot(wn, d) / sqrt(q) * .8 + .2, 0., 1.) * min(1., r * r / q); }
         #if NUM_POINT_LIGHTS > 0
         // What the match lights throws some of it on, so nothing beside it is black, not even in its shadow.
-        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += material.diffuseColor * firelit(material.diffuseColor) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * ${/^(zest|skin|peel)$/.test(surface) ? '(.4 + .6 * round0) * .15' : surface === 'table' ? '(.1 + .9 * round0 * round0) * .05' : '(.3 + .7 * round0 * round0) * .065'}; } // fruit is mostly water, and light goes round in it
+        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += material.diffuseColor * firelit(material.diffuseColor) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * ${/^(zest|skin|rind|peel)$/.test(surface) ? '(.4 + .6 * round0) * .15' : surface === 'table' ? '(.1 + .9 * round0 * round0) * .05' : surface === 'leather' ? '(.34 + .66 * round0 * round0 + 5. * smoothstep(-.3, -.9, wn.y)) * .12' : '(.3 + .7 * round0 * round0 + 2.6 * smoothstep(-.3, -.9, wn.y)) * .065'}; } // fruit is mostly water, and light goes round in it. What hangs over the table gets most: the table is lit, and right under it
         #endif
         reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * open; reflectedLight.directDiffuse *= stood; reflectedLight.directSpecular *= stood;
       }
@@ -476,22 +494,29 @@ export function baked(material, atlas, range) {
       ${surface === 'cake' ? `if (milk > 0.) {
         // Icing is wet, and light goes into it: it glows round its edges, and the window and the flame stand in it.
         #if NUM_POINT_LIGHTS > 0
-        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += milk * vec3(.95, .78, .56) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * round0 * .26; }
+        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += milk * vec3(.92, .86, .74) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * round0 * .26; }
         #endif
         vec3 v = normalize(cameraPosition - spot), r = reflect(-v, bent); float turned = 1. - max(dot(bent, v), 0.), gleam = .05 + .95 * turned * turned * turned * turned * turned;
         reflectedLight.indirectSpecular += milk * gleam * vec3(.5, .95, 1.25) * smoothstep(.45, .9, dot(normalize(r.xz + 1e-5), vec2(-.407, -.913))) * smoothstep(-.1, .25, r.y) * smoothstep(1., .75, r.y);
       }` : ''}
       ${surface === 'tin' ? `{
-        // Metal shows what is around it, and one picture from the middle of the room does not have that. So every fold works out what it looks at: the window behind the table, the wood in front of it, or a flame.
-        vec3 v = normalize(cameraPosition - spot), r = reflect(-v, bent), show = vec3(.03, .045, .075); float burns = 0., away = smoothstep(.3, .92, dot(normalize(r.xz + 1e-5), vec2(-.407, -.913)));
+        // Thin metal is neither a mirror nor matt. Each fold shows a smear of what stands in front of it: the wood at its foot, the window, the lamps in the room, and the dark between them.
+        vec3 v = normalize(cameraPosition - spot), r0 = reflect(-v, bent), seen0 = vec3(0.); float burns = 0., first = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))));
         for (int i = 0; i < 3; i++) burns += tea[i] * smoothstep(.05, .03, distance(teaAt[i].xz, spot.xz));
-        show = mix(show, vec3(.24, .62, .82), away * smoothstep(-.42, .1, r.y));
-        if (r.y < -.004) { vec3 wood = spot + r * min(max(spot.y, .0004) / -r.y, .3), near = vec3(.012, .009, .009) + vec3(.05, .1, .13) * away; near += vec3(.075, .04, .021) * burns * .16;
-          #if NUM_POINT_LIGHTS > 0
-          vec3 l = cameraPosition + pointLights[0].position * mat3(viewMatrix) - wood; float d2 = dot(l, l) + .00012; near += vec3(.034, .0185, .0098) * RECIPROCAL_PI * pointLights[0].color * max(l.y, 0.) / (d2 * sqrt(d2));
-          #endif
-          show = mix(show, near, smoothstep(-.004, -.07, r.y)); }
-        reflectedLight.indirectSpecular += show * shade * (.55 + .45 * smoothstep(0., .004, spot.y));
+        for (int k = 0; k < 6; k++) {
+          float at = (float(k) + first) / 6., much = (1. - abs(at * 2. - 1.)) / 3.; vec3 r = normalize(r0 + vec3(0., mix(-.42, .62, at), 0.)); vec2 to = normalize(r.xz + 1e-5); float away = smoothstep(.12, .92, dot(to, vec2(-.407, -.913)));
+          vec3 show = vec3(.066, .082, .108) + vec3(.27, .62, .8) * away * smoothstep(-.1, .25, r.y);
+          show += (vec3(.62, .34, .13) * smoothstep(.94, .995, dot(to, vec2(.62, .78))) + vec3(.7, .33, .11) * smoothstep(.965, .998, dot(to, vec2(-.32, .95))) + vec3(.5, .22, .07) * smoothstep(.95, .997, dot(to, vec2(-.97, .22)))) * smoothstep(-.05, .2, r.y) * smoothstep(.75, .35, r.y) * .6;
+          if (r.y < -.004) { vec3 wood = spot + r * min(max(spot.y, .0004) / -r.y, .3), near = vec3(.012, .009, .009) + vec3(.05, .1, .13) * away; near += vec3(.075, .04, .021) * burns * .16;
+            #if NUM_POINT_LIGHTS > 0
+            vec3 l = cameraPosition + pointLights[0].position * mat3(viewMatrix) - wood; float d2 = dot(l, l) + .00012; near += vec3(.034, .0185, .0098) * RECIPROCAL_PI * pointLights[0].color * max(l.y, 0.) / (d2 * sqrt(d2));
+            #endif
+            show = mix(show, near, smoothstep(-.004, -.08, r.y)); }
+          seen0 += show * much;
+        }
+        // The film of oxide on it takes some of the colour out of all that.
+        seen0 = mix(seen0, vec3(dot(seen0, vec3(.3, .5, .2))) * vec3(.94, 1., 1.08), .62);
+        reflectedLight.indirectSpecular += seen0 * shade * 1.25 * (.5 + .5 * smoothstep(0., .0035, spot.y));
       }` : ''}`)
   }
   material.customProgramCacheKey = () => 'baked' + (close ? surface : '') + (/^wax/.test(material.name) ? 'wax' : '')

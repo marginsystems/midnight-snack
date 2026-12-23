@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs'
 import * as T from 'three'
 import {createCamera} from '../src/camera.js'
 import {createCape} from '../src/cape.js'
+import {bump} from '../src/hero.js'
 import {LAMPS} from '../src/lamps.js'
 import {SHARP, kind} from '../src/light.js'
 import {FINE} from '../src/phone.js'
@@ -59,6 +60,22 @@ test('whoever runs behind a corner is seen through it at once', () => {
     }
     assert.ok(cam.gap > .9, 'it opens'); assert.ok(half <= 3, `${half} pictures at ${board}`)
   }
+})
+test('the lens goes round until the face of the spider is not behind the hero any more', () => {
+  const look = (off, turn, face) => {
+    const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = {pos: new T.Vector3(.1, 0, .1), vel: new T.Vector3(), chest: new T.Vector3(.1, .018, .1), state: 'move'}, eyes = new T.Vector3(.1 + Math.sin(turn) * off, .0165, .1 - Math.cos(turn) * off)
+    for (let i = 0; i < 90; i++) { cam.idle = 0; cam.follow(1 / 60, i / 60, hero, {face: face ? eyes : null}) } const way = p => Math.atan2(p.x - lens.position.x, lens.position.z - p.z), wide = (half, p) => Math.atan(half / Math.hypot(p.x - lens.position.x, p.z - lens.position.z))
+    return {apart: Math.abs(way(hero.pos) - way(eyes)), need: wide(.0072, hero.pos) + wide(.0088, eyes), both: [hero.chest, eyes].every(p => Math.abs(p.clone().project(lens).x) < .8), yaw: cam.yaw}
+  }
+  for (const off of [.05, .08, .14]) for (const turn of [-.12, 0, .12]) { const {apart, need, both, yaw} = look(off, turn, true); assert.ok(apart > need, `${off} m, ${turn}: ${apart.toFixed(2)} apart, ${need.toFixed(2)} needed`); assert.ok(both, 'both are in the picture'); assert.equal(yaw, 0) } // the steering does not turn with it
+  const {apart, need} = look(.08, 0, false); assert.ok(apart < need, 'without it the face would be hidden')
+})
+test('nobody walks through a spider, and nobody gets stuck on it', () => {
+  for (const aim of [-.004, 0, .003]) for (const speed of [.1, .17]) {
+    const pos = new T.Vector3(aim, 0, .06), vel = new T.Vector3(0, 0, -speed), body = {at: new T.Vector3(0, .004, 0), r: .0095}; let least = 9
+    for (let i = 0; i < 90; i++) { pos.addScaledVector(vel, 1 / 60); bump(pos, vel, body, 1 / 60); least = Math.min(least, Math.hypot(pos.x, pos.z)) } assert.ok(least > .0105, `${aim}, ${speed}: ${(least * 1000).toFixed(1)} mm from its middle`); assert.ok(pos.z < -.02, 'they come out behind it')
+  }
+  const pos = new T.Vector3(0, .05, 0); assert.equal(bump(pos, new T.Vector3(), {at: new T.Vector3(0, .004, 0), r: .0095}, 1 / 60), false) // on a cake above it
 })
 test('the far lamps stand in the room and not on the table', () => {
   for (const {at: [x, , z], spread, mist, light = []} of LAMPS) { assert.ok(Math.abs(x) < 1.76 && z > -1.02 && z < 2.3); assert.ok(Math.abs(x) > .86 || Math.abs(z) > .48); assert.ok(spread > 0 && [...mist, ...light].every(v => v >= 0 && v < .3)) }

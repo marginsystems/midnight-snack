@@ -34,6 +34,7 @@ export function loadWorld(level, renderer, onProgress, onWait) {
   for (const p of [shape, sky]) p.catch(() => {}); return {shape, sky, looks}
 }
 
+const WALLS = [.13, .235, .25] // painted dark, so that whatever glows in front of them does
 // The bulbs of the fairy lights come on one after another, from one end of the kitchen to the other.
 export const sweep = {value: -2}
 function glass(m) {
@@ -67,6 +68,7 @@ async function build(level, renderer, [atlas], glb) {
         lit(m, {still: true}); if (m.name === 'bulb') { bulbs.push(m); glass(m) }
       } else baked(m, atlas, level.light.night)
       if (/curtain|linen/.test(m.name)) m.side = T.DoubleSide
+      if (m.name === 'plaster') m.color.setRGB(...WALLS)
       arrives(m)
     }
     if (m.name === 'bulb') o.castShadow = false

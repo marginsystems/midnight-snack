@@ -22,19 +22,21 @@ export function createFlame(scene, tall, wide = tall * .62) {
       vec3 sum=vec3(0.);float solid=0.;const float H=.052;p+=d*H*jitter;
       for(int i=0;i<30;i++){
         if(max(abs(p.x),abs(p.z))>.505||p.y<-.105||p.y>1.105)break;
-        float y=clamp(p.y,0.,1.),up=y*y;
+        float y=clamp(p.y,0.,1.),up=y*y,low=clamp(-p.y*9.5,0.,1.),foot=smoothstep(-.1,.13,p.y);
         vec2 c=vec2(wave(y*2.2-time*5.1),wave(y*2.4-time*4.6+31.))*.3*up+vec2(wave(y*6.-time*11.+7.),wave(y*6.3-time*12.+19.))*.09*up+lean*up;
         float tip=1.-.13*wave(time*6.3+3.)-.05,q=y/tip,R=.33*pow(clamp(q+.035,0.,1.),.44)*pow(max(0.,1.-q),.62)*1.42+.0001;
+        // It holds what it burns like a cup, and gets thinner and thinner towards its lower rim.
+        R=max(R,(.175-.05*low)*smoothstep(.34,.04,q));
         float r=length(p.xz-c)/R;
         if(r<1.&&q<1.){
           float skin=smoothstep(1.,.55,r),hollow=1.-.75*(1.-smoothstep(.12,.34,q))*(1.-smoothstep(.2,.8,r));
           vec3 col=mix(vec3(1.,.27,.035),vec3(1.,.66,.25),smoothstep(1.,.35,r)*smoothstep(1.05,.45,q));
-          float blue=(1.-smoothstep(.03,.2,q))*smoothstep(.3,1.,r);col=mix(col*smoothstep(.02,.3,q),vec3(.05,.17,1.)*.35,blue);
-          float k=skin*hollow*H*(3.2+7.*smoothstep(.12,.5,q));sum+=col*k*(1.-solid)*17.;solid=min(1.,solid+k*.5);
+          float blue=(1.-smoothstep(.03,.24,q))*smoothstep(.0,.8,r);col=mix(col*smoothstep(.02,.3,q),vec3(.035,.15,1.)*.34,blue);
+          float k=skin*hollow*H*(3.2+7.*smoothstep(.12,.5,q))*foot*foot;sum+=col*k*(1.-solid)*17.;solid=min(1.,solid+k*.5);
         }
         p+=d*H;
       }
-      if(max(sum.r,sum.b)<.12*power||power<.01)discard;
+      if(max(sum.r,sum.b)<.05*power||power<.01)discard;
       gl_FragColor=vec4(sum*power,solid*.8*min(1.,power));
     }`})
   const o = new T.Mesh(box, m), root = new T.Group(); root.add(o); scene.add(root); o.renderOrder = 4; o.frustumCulled = false; let power = 0, speed = 0
