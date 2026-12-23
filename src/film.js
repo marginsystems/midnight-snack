@@ -12,7 +12,7 @@ export function createFilm({T, game, hero, hunter, fires, flame, cam, camera, sp
   const SHOTS = [
     {name: 'strike', time: 2.9, lead: .5, on() { hero.reset(-.4105, .108, .08); hunter.reset(.6, -.3, 0); game.burning = 0; game.left = 1; flame.set(0) },
       act() { at(.16, strike); film.threat = 0; film.fade = 0 },
-      eye() { const k = ease(t, 0, 3.4); look(mix(-.4035, -.3985, k), mix(.0088, .0112, k), mix(.1715, .1655, k), mix(-.3965, -.3945, k), mix(.0232, .0218, k), .07, 54, .045, .16, .8) }},
+      eye() { const k = ease(t, 0, 3.4); look(mix(-.4015, -.3965, k), mix(.0092, .0112, k), mix(.187, .18, k), mix(-.4035, -.4015, k), mix(.0262, .0248, k), .07, 54, .055, .18, .8) }},
     // It does not know yet. What is on top of the cake does.
     {name: 'stroll', time: 4.1, lead: .8, on() { burn(.96); hero.reset(-.225, .083, Math.PI / 2); hunter.place(-.172, -.03, Math.PI / 2); hunter.set('still', 99) },
       act() { film.fade = 0; dir.set(.62, 0, 0); if (t > -.1 && !once.top) { hunter.goal.set(-.092, 0, -.06); hunter.rush = .1; hunter.set('chase', 9); if (Math.hypot(hunter.pos.x - hunter.goal.x, hunter.pos.z - hunter.goal.z) < .02 || t > 2.6) { once.top = true; hunter.set('pose', 9) } } film.threat = .2 + .3 * ease(t, 1.6, 3) },

@@ -15,11 +15,13 @@ import {createMirror, mirror} from './mirror.js'
 import {createDust} from './effects.js'
 import {createLitter} from './crumbs.js'
 import {screen as hairScreen} from './hair.js'
-import {field, blockers, turn, cutaway} from './light.js'
+import {field, blockers, spines, turn, cutaway} from './light.js'
 import {$, hint, lights, swap} from './hud.js'
-import {LOOK, files} from './phone.js'
+import {LOOK, PHONE, files} from './phone.js'
+import {printSpines} from './spines.js'
 import {MATCHES, REACH, SAFE, START, blank, points, rules} from './rules.js'
 import {createFilm} from './film.js'
+import {breath, createFar} from './far.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
 const query = new URLSearchParams(location.search), coarse = matchMedia('(pointer:coarse)').matches, FREE = query.has('film') || import.meta.env.DEV && query.has('test')
@@ -36,9 +38,11 @@ function menu(kind, a, b, text, label, results) {
   const r = $('#results'); if (results) r.innerHTML = results.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); r.classList.toggle('on', !!results)
 }
 function set() {
-  Object.assign(game, blank()); fires.out(); sweep.value = -2; hero.reset(START.x, START.z, START.yaw); hunter.reset(-.13, -.36, .4); hunter.wake(2.6); hero.match.burn(1, true); flame.set(0)
-  for (const m of spare) m.taken = false; cam.yaw = START.yaw + Math.PI; cam.pitch = .15; cam.cut(); lights(0); lens.forget()
+  Object.assign(game, blank()); fires.out(); sweep.value = -2; hero.reset(START.x, START.z, START.yaw); hunter.place(...(camera.aspect < .8 ? [-.415, -.19, 0] : [-.262, -.172, -.5])); hunter.wake(2.6); hero.match.burn(1, true); flame.set(0)
+  for (const m of spare) m.taken = false; cam.yaw = START.yaw + Math.PI; cam.pitch = .06; cam.cut(); lights(0); lens.forget()
 }
+// Before the first round: beside the box, with a match that is already burning.
+function welcome() { set(); hero.reset(...(camera.aspect < .8 ? title.narrow : title.stand)); game.burning = 1; flame.set(1); lens.forget(); screen('menu') }
 function begin() {
   if (!awake || game.screen === 'play') return
   if (game.screen === 'pause') { screen('play'); hands.lock(); return }
@@ -97,17 +101,18 @@ function play(dt, real) {
 function won(dt, real) { const t = game.over - 1.1, was = Math.floor(sweep.value * 11); if (t > 0) { sweep.value = lerp(-1.25, 1.3, smoothstep(t, 0, 2.6)); fires.fairy = smoothstep(t, .1, 2.7); const now = Math.floor(sweep.value * 11); if (now !== was && Math.abs(sweep.value) < 1) audio.play('bulb', now + 20); if (!game.sung && t > 1.9) { game.sung = true; audio.play('won') } } if (game.over > 6.4) finish() }
 
 // ---------------------------------------------------------------- pictures
-const title = {from: new V(-.352, .0215, .196), to: new V(-.4085, .0225, .066)}, finale = {from: new V(), to: new V()}
+// The title: from where, to where and how wide. On a tall screen the box stands in the upper half, over the words.
+const title = {to: new V(-.41, .02, .07), wide: [-.352, .0255, .23, -.425, .0125, .066, 56], tall: [-.352, .0255, .23, -.3835, .0005, .066, 66], stand: [-.4262, .1175, .5], narrow: [-.396, .1175, .35]}, finale = {from: new V(), to: new V()}
 function look(real) {
   cutaway.value.w = 0
   if (film?.camera(real)) return
-  if (game.screen === 'menu') { const t = clock * .22; cam.shot(tmp.copy(title.from).add(tmp2.set(Math.sin(t) * .006, Math.sin(t * .7) * .0015, Math.cos(t * .8) * .004)), title.to, 42, .07, .16, 1, 0, clock); return }
+  if (game.screen === 'menu') { const t = clock * .22, wide = smoothstep(camera.aspect, .55, 1.2), [x, y, z, X, Y, Z, fov] = title.wide.map((v, i) => lerp(title.tall[i], v, wide)); cam.shot(tmp.set(x + Math.sin(t) * .006, y + Math.sin(t * .7) * .0015, z + Math.cos(t * .8) * .004), tmp2.set(X, Y, Z), fov, .07, .2, 1, 0, clock); return }
   if (game.won) { // up and back, until the whole table is in the picture
     const t = smoothstep(game.over, .9, 7), k = 1 - (1 - t) ** 2, a = cam.yaw + .5 * k, far = lerp(.09, 1.02, k * k), up = lerp(.028, .42, k * k)
     finale.to.lerpVectors(tmp.copy(hero.pos).setY(.02), tmp2.set(0, .1, -.05), k); finale.from.set(finale.to.x + Math.sin(a) * far, up, Math.min(.98, finale.to.z + Math.cos(a) * far)); cam.shot(finale.from, finale.to, 50, far * .6, far * 2 + .3, lerp(.9, .35, k), 0, clock); return
   }
   cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0, beast: hunter.state === 'away' ? null : hunter.pos})
-  if (cam.gap > .02) { tmp.copy(hero.chest).setY(hero.chest.y + .007).applyMatrix4(camera.matrixWorldInverse); cutaway.value.set(tmp.x, tmp.y, tmp.z, .037 * cam.gap) }
+  if (cam.gap > .02) { tmp.copy(hero.chest).setY(hero.chest.y + .007).applyMatrix4(camera.matrixWorldInverse); cutaway.value.set(tmp.x, tmp.y, tmp.z, .13 * cam.gap) }
 }
 // The edge of the picture glows on the side it will come from.
 function danger(real) {
@@ -123,6 +128,7 @@ function tick(real) {
   film?.step(real); game.slow = damp(game.slow, 1, 2.6, real); const dt = real * game.slow * (game.over && !game.won ? .45 : 1); clock += dt; const playing = game.screen === 'play'
   if (playing && !game.over) direct(); else if (!film?.drives) way.set(0, 0, 0); if (film?.drives) film.way(way)
   hero.update(dt, way, film?.drives ? film.fast : playing && hands.sprint())
+  hunter.eye = film ? null : camera.position; camera.getWorldDirection(hunter.ahead).setY(0).normalize()
   hunter.update(dt, hero, teaReach(), game.burning ? game.left : 0, playing && !game.over && !film?.holds)
   if (playing) play(dt, real)
   hero.match.burn(game.left, game.burning > 0); flame.at.copy(hero.match.tip(tip)); flame.update(dt, clock, game.burning * lerp(.62, 1, smoothstep(game.left, 0, .3)) * (hero.state === 'roll' ? .55 : 1) * (hands.sprint() && playing ? .8 : 1), camera)
@@ -135,7 +141,7 @@ function tick(real) {
   puffs.uniforms.match.value.copy(fires.match.position); puffs.uniforms.glow.value = fires.match.intensity; puffs.update(dt); shade(); danger(real)
   audio.update(real, {threat: film ? film.threat : playing && !game.over ? clamp((.34 - hunter.pos.distanceTo(hero.pos)) * 3 + game.alarm * .6 + (game.burning ? 0 : .3), 0, 1) : 0, fire: flame.power * .6 + fires.teas.reduce((s, t) => s + t.level / (1 + t.at.distanceTo(hero.pos) * 14), 0) * .4, won: game.won})
   tmp.copy(playing || film ? hero.pos : title.to).setY(.01); if (hunter.pos.distanceTo(hero.pos) < .2) tmp.lerp(tmp2.copy(hunter.pos).setY(.01), .3); sky.follow(tmp, .14)
-  dust.time.value = clock; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
+  dust.time.value = breath.value = clock; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
   tmp.subVectors(camera.position, hunter.eyes); eyesight.update(tmp.length() < .3 && tmp.normalize().dot(hunter.forward) > 0); draw(real)
 }
 const EXPOSURE = Number(query.get('ev')) || 2.1
@@ -158,15 +164,15 @@ async function start() {
   canvas.addEventListener('webglcontextlost', () => { lost = true }); canvas.addEventListener('webglcontextrestored', async () => { try { await world.send?.(); lost = false; lens.forget(); eyesight?.forget(); room?.picture() } catch (e) { console.error(e); stuck('The graphics card stopped.') } })
   sky.rise(tmp.set(...level.moon).normalize(), level.moonEnergy, LOOK); scene.add(...sky.lights)
   const coming = loadWorld(level, renderer, n => { jobs.bytes = Math.min(1, n / total); tell() }, () => {}), kit = loadHero(); kit.then(() => { jobs.hero = 1; tell() }, () => {})
-  world = await coming.shape; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
+  const print = printSpines(PHONE ? 2048 : 4096); world = await coming.shape; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
   hero = createHero(scene, world.bvh, await kit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); await frame()
   flame = createFlame(scene, .0092, .0054); sparks = createSparks(scene); puffs = createPuffs(scene); dust = createDust(scene); glints = createGlints(scene, level); cam = createCamera(camera, world.bvh); eyesight = createMirror(renderer, scene, hunter.spider, moon)
   spare = MATCHES.map(([x, z, a], i) => { const m = createMatch(scene), at = new V(x, .0009, z); m.burn(1, false); m.mesh.castShadow = true; m.at = at.clone(); let gone = 0; return Object.assign(m, {taken: false, update(dt) { gone = damp(gone, m.taken ? 1 : 0, 14, dt); m.mesh.visible = gone < .98; m.mesh.position.copy(at); m.mesh.position.y += gone * .02; m.mesh.scale.setScalar(1 - gone); m.mesh.rotation.set(Math.PI / 2, 0, a) }}) })
-  scene.add(world.scene); createLitter(scene, world.bvh); await looks; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); set(); screen('menu')
-  const still = new Set([world.scene, ...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]); room = createRoom(renderer, scene, moon, undefined, still); scene.environmentIntensity = 1; eyesight.forget()
+  scene.add(world.scene); createLitter(scene, world.bvh); const far = createFar(scene); spines.value = await print; await looks; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); welcome()
+  const still = new Set([world.scene, far, ...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]); room = createRoom(renderer, scene, moon, undefined, still); scene.environmentIntensity = 1; eyesight.forget()
   if (query.has('film')) film = createFilm({T, game, hero, hunter, fires, flame, cam, camera, sparks, puffs, audio, sweep, set, strike, screen, lens})
   else game.burning = 1; flame.set(1); jobs.shaders = 1; tell(); $('#play').disabled = false; $('#go').classList.add('ready'); awake = true
-  if (FREE) Object.assign(window, {T, HAZE, MOOD, field, scene, camera, game, hero, hunter, fires, flame, cam, lens, world, sky, moon, close, film, tick, draw, begin, set, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, clockAt: v => { clock = v }, ready: true})
+  if (FREE) Object.assign(window, {T, HAZE, MOOD, field, scene, camera, game, hero, hunter, fires, flame, cam, lens, world, sky, moon, close, film, tick, draw, begin, set, welcome, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, clockAt: v => { clock = v }, ready: true})
   const rest = ms => new Promise(r => setTimeout(r, ms)); rest(1200).then(() => world.sharpen(async () => { await rest(FREE ? 0 : 60); await frame() })).then(() => { window.sharp = true }).catch(e => console.info('It stays a little softer:', e.message))
 }
 requestAnimationFrame(t => { last = t; loop(t) })

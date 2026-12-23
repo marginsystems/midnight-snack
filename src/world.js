@@ -4,11 +4,11 @@ import {KTX2Loader} from 'three/addons/loaders/KTX2Loader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {MeshBVH} from 'three-mesh-bvh'
 import {get, getPieces} from './fetch.js'
-import {LIGHTS, LOOK, PARTS, files, more} from './phone.js'
+import {FINE, LIGHTS, LOOK, PARTS, files, more} from './phone.js'
 import {taller, where} from './ktx.js'
 import {createSky} from './sky.js'
 import {createPictures, later, owner, packed, plain} from './pictures.js'
-import {arrives, baked, fires, lit, setProbes} from './light.js'
+import {arrives, baked, fines, fires, lit, setProbes} from './light.js'
 
 const at = name => new URL(name, document.baseURI).href
 
@@ -22,6 +22,7 @@ const breathe = () => new Promise(r => setTimeout(r))
 export function loadWorld(level, renderer, onProgress, onWait) {
   let bytes = 0; const late = new Set(), atlases = LIGHTS.map(() => Object.assign(new T.Texture(), {flipY: false, colorSpace: T.SRGBColorSpace, channel: 1, anisotropy: 4}))
   fires.candles.value = atlases[1]; fires.fairy.value = atlases[2]
+  const sharp = FINE.map(n => fines[n].value = Object.assign(new T.Texture(), {flipY: false, format: T.RedFormat, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy())}))
   // The texture decoder is asked for now, not when it is needed. If that fails, reading the textures says so.
   const ktx = new KTX2Loader().setTranscoderPath(at('basis/')).detectSupport(renderer); ktx.init().catch(() => {})
   // The shapes have the line to themselves until they are nearly here: they are what the most work is waiting for.
@@ -29,7 +30,7 @@ export function loadWorld(level, renderer, onProgress, onWait) {
   const load = n => (PARTS.test(n) ? getPieces : get)(at('data/' + n), {whole: __SIZES__[n], onBytes: b => { onProgress(bytes += b); if (bytes > limit) near() }, onWait: w => { late[w ? 'add' : 'delete'](n); onWait(late.size > 0) }})
   const glb = load(first), rest = others.map(n => nearly.then(() => load(n))), shape = glb.then(file => build(level, renderer, atlases, file)); glb.then(near, near)
   const sky = rest.at(-2).then(b => createSky(renderer, new Blob([b], {type: 'image/webp'})))
-  const looks = Promise.all([shape, sky, ...rest]).then(parts => dress(level, renderer, atlases, ktx, ...parts)); looks.catch(() => ktx.dispose())
+  const looks = Promise.all([shape, sky, ...rest]).then(parts => dress(level, renderer, [...atlases, ...sharp], ktx, ...parts)); looks.catch(() => ktx.dispose())
   for (const p of [shape, sky]) p.catch(() => {}); return {shape, sky, looks}
 }
 
@@ -89,7 +90,7 @@ async function build(level, renderer, [atlas], glb) {
 }
 
 async function dress(level, renderer, atlases, ktx, {scene: kitchen, pictures}, sky, ...parts) {
-  const last = parts.splice(-5), lights = last.slice(0, 3).map(b => new Blob([b], {type: 'image/webp'})); setProbes(last[4], level.probes)
+  const last = parts.splice(-atlases.length - 2), lights = last.slice(0, atlases.length).map(b => new Blob([b], {type: 'image/webp'})); setProbes(last.at(-1), level.probes)
   // What there is of each picture: the small one, and the larger sizes that have arrived since.
   const steps = [], add = file => { const blob = new Blob([file]), places = where(file); steps.push(n => blob.slice(...places[n]).arrayBuffer()); return places.map(([from, to]) => to - from) }
   parts.forEach(add); const file = n => { const have = steps.slice(); return {async arrayBuffer() { let whole = await have[0](n); for (const step of have.slice(1)) whole = taller(whole, await step(n)); return whole.buffer ?? whole } } }

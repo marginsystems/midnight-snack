@@ -8,6 +8,7 @@ import {ACTORS} from './lens.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
 export const BIG = 3
+const REST = 7, AWAY = .255 // s between two attacks, and how far off it keeps until then, m
 const WALK = .2, TOP = {stalk: .085, dart: .3, chase: .15, flee: .42} // m/s, in the kitchen
 const RIDES = RIDE * .001 * BIG
 
@@ -25,7 +26,7 @@ export function createHunter(scene, bvh, fur, events) {
   spider.root.traverse(o => o.layers.enable(ACTORS))
   let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {}})
   const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray()
-  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, ready: 0, crouch: 0, strike: false, eyes, forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false}
+  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, strike: false, eyes, forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false}
   s.solid = spider.solid.map(({on, a, b, r}) => ({on, a, b, r: r * BIG}))
   const state = (name, time) => { s.state = name; s.since = 0; s.next = time }
   // How fast its own clock runs. Small animals live fast, so a large one would look like a toy at full speed.
@@ -36,15 +37,19 @@ export function createHunter(scene, bvh, fur, events) {
   }
   const sees = (from, to) => { ray.origin.copy(from); ray.direction.subVectors(to, from); const d = ray.direction.length(); ray.direction.divideScalar(d); const h = bvh.raycastFirst(ray, T.DoubleSide); return !h || h.distance > d - .012 }
   const inside = p => { p.x = clamp(p.x, -.79, .79); p.z = clamp(p.z, -.42, .42); p.y = 0; return p }
+  // Fear needs a face. Of all the places it could stand, it likes the ones the player is looking at (`eye`, `ahead`).
+  const shown = p => { if (!s.eye) return 0; way.subVectors(p, s.eye).setY(0); const d = way.length(); if (d < .06) return 0; const k = smoothstep(way.dot(s.ahead) / d, .75, .88); return k && k * (sees(s.eye, c.copy(p).setY(.018)) ? 1 : .3) }
+  // How close to the hero does it come on its way to p?
+  const past = (p, hero) => { way.subVectors(p, pos).setY(0); const l = way.lengthSq() || 1, t = clamp(((hero.pos.x - pos.x) * way.x + (hero.pos.z - pos.z) * way.z) / l, 0, 1); return Math.hypot(pos.x + way.x * t - hero.pos.x, pos.z + way.z * t - hero.pos.z) }
   // A place at `far` from the hero, off to one side, in the dark. Never inside the light of a tea light.
   function round(hero, far, turn, fires) {
     let best = null, most = -9; const from = Math.atan2(pos.x - hero.pos.x, pos.z - hero.pos.z)
-    for (let i = -6; i <= 6; i++) { const w = from + turn * s.side + i * .5, p = inside(a.set(hero.pos.x + Math.sin(w) * far, 0, hero.pos.z + Math.cos(w) * far)); let good = -Math.abs(i) * .12 - Math.abs(p.distanceTo(hero.pos) - far) * 8; for (const f of fires) if (f.on && p.distanceTo(f.at) < f.reach + .03) good -= 5; if (good > most) { most = good; best = b.copy(p).clone() } }
+    for (let i = -6; i <= 6; i++) { const w = from + turn * s.side + i * .5, p = inside(a.set(hero.pos.x + hero.vel.x * .4 + Math.sin(w) * far, 0, hero.pos.z + hero.vel.z * .4 + Math.cos(w) * far)); let good = -Math.abs(i) * .12 - Math.abs(p.distanceTo(hero.pos) - far) * 5 + 1.1 * shown(p) - 1.6 * (1 - smoothstep(past(p, hero), .035, .075)); for (const f of fires) if (f.on && p.distanceTo(f.at) < f.reach + .03) good -= 5; if (good > most) { most = good; best = b.copy(p).clone() } }
     return best
   }
   return Object.assign(s, {
     reset(x, z, facing) {
-      START.at.set(x / BIG, RIDE * .001, z / BIG); START.facing.set(Math.sin(facing), 0, Math.cos(facing)); body.reset(); spider.whole(); pos.copy(body.pos).multiplyScalar(BIG); goal.copy(pos); s.lost = false; s.strike = false; s.hops = 0; s.anger = 0; onto = null; state('away', 1e9)
+      START.at.set(x / BIG, RIDE * .001, z / BIG); START.facing.set(Math.sin(facing), 0, Math.cos(facing)); body.reset(); spider.whole(); pos.copy(body.pos).multiplyScalar(BIG); goal.copy(pos); s.lost = false; s.strike = false; s.hops = 0; s.anger = 0; s.rested = 2; onto = null; state('away', 1e9)
       spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.plant(body.surface)
     },
     // Puts it on whatever is highest at x, z: a cake, a book. For the film.
@@ -58,13 +63,15 @@ export function createHunter(scene, bvh, fur, events) {
     update(dt, hero, fires, bright, hunting = true) {
       s.since += dt; const far = Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z), kept = fires.find(f => f.on && hero.pos.distanceTo(f.at) < f.reach); input.set(0, 0); let aware = 1
       s.pace = 1 + s.anger * .32 + (bright < .05 ? .5 : 0)
+      // It takes its time. Between two attacks it only watches, from a distance, and backs off in front of whoever comes closer. In the dark it does not wait.
+      s.rested += dt; const hungry = s.rested > (bright < .05 ? 2.5 : REST - s.anger * 2)
       const turn = to => { c.subVectors(to, pos).addScaledVector(body.up, -a.subVectors(to, pos).dot(body.up)).normalize(); const off = body.forward.angleTo(c); if (off > .03) { if (off > 3) c.addScaledVector(b.crossVectors(body.up, body.forward), .3); body.forward.lerp(c, 1 - Math.exp(-dt * 9)).normalize() } return off }
       if (s.state === 'lurk') { // sits in the dark and watches
-        turn(hero.pos); if (hunting && s.since > s.next && !kept) { s.side = Math.random() < .5 ? -1 : 1; const p = round(hero, lerp(.2, .15, Math.min(1, s.anger)), .5, fires); if (p) goal.copy(p); state('dart', .32 + Math.random() * .22) } else if (hunting && s.since > s.next + 1.1 && kept) { s.side = -s.side; const p = round(hero, .24, .7, fires); if (p) goal.copy(p); state('dart', .3) }
+        turn(hero.pos); if (hunting && s.since > s.next && !kept) { s.side = Math.random() < .5 ? -1 : 1; const p = round(hero, hungry ? lerp(.2, .15, Math.min(1, s.anger)) : AWAY, .5, fires); if (p) goal.copy(p); state('dart', .32 + Math.random() * .22) } else if (hunting && s.since > s.next + 1.1 && kept) { s.side = -s.side; const p = round(hero, .24, .7, fires); if (p) goal.copy(p); state('dart', .3) }
       } else if (s.state === 'dart') { // a short, very fast run. Then it stands still again
         const left = walk(goal, TOP.dart * s.pace, dt); if (s.since > s.next || left < .02) state('freeze', (.28 + Math.random() * .5) / s.pace)
       } else if (s.state === 'freeze') {
-        turn(hero.pos); if (s.since > s.next) { if (kept) state('lurk', .7); else if (far < .21 + .04 * s.anger && far > .05 && sees(eyes, hero.chest)) { state('crouch', lerp(.92, .62, Math.min(1, s.anger)) / (bright < .05 ? 1.3 : 1)); events.crouch() } else { s.hops++; const p = round(hero, far > .3 ? .2 : .14, s.hops % 3 ? .25 : .8, fires); if (p) goal.copy(p); state('dart', .3 + Math.random() * .25) } }
+        turn(hero.pos); const hidden = s.eye && s.since > s.next * .45 && shown(pos) < .2; if (s.since > s.next || hidden || !hungry && far < .17) { if (kept) state('lurk', .7); else if (hungry && far < .21 + .04 * s.anger && far > .05 && sees(eyes, hero.chest)) { s.rested = 0; state('crouch', lerp(.92, .62, Math.min(1, s.anger)) / (bright < .05 ? 1.3 : 1)); events.crouch() } else { s.hops++; const p = round(hero, !hungry ? AWAY : far > .3 ? .2 : .14, s.hops % 3 ? .25 : .8, fires); if (p) goal.copy(p); state('dart', .3 + Math.random() * .25) } }
       } else if (s.state === 'crouch') { // front legs up: this is the moment to roll
         const off = turn(hero.pos); aim.copy(hero.pos).addScaledVector(hero.vel, clamp(.12 + far * .55, 0, .3)); inside(aim)
         if (s.since > s.next * .55 && body.mode === 'ground' && !body.charging) body.press(); if (body.charging) body.plan(input, 0, prey.copy(aim).divideScalar(BIG).setY(RIDE * .001))

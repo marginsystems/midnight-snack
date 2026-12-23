@@ -54,7 +54,7 @@ export function createHero(scene, bvh, kit) {
     arms[0].fingers.push([bone(name), shut]); arms[1].fingers.push([bone(name.slice(0, -1) + 'l'), new T.Quaternion(shut.x, -shut.y, -shut.z, shut.w)])
   }
   const hand = bone('hand_r'), palm = bone('middle_01_r'), chest = bone('spine_03'), head = bone('Head'), match = createMatch(scene)
-  const pos = new V(), vel = new V(), look = new V(), grip = new V(), tip = new V(), pole = new V(0, 1, 0), swing = new V(), a = new V(), b = new V(), n = new V(), wish = new V(), ray = new T.Ray(), seg = new T.Line3(), box = new T.Box3(), hit = new V(), near = new V(), q = new T.Quaternion(), m = new T.Matrix4()
+  const pos = new V(), vel = new V(), look = new V(), grip = new V(), tip = new V(), pole = new V(0, 1, 0), swing = new V(), aside = new V(), a = new V(), b = new V(), n = new V(), wish = new V(), ray = new T.Ray(), seg = new T.Line3(), box = new T.Box3(), hit = new V(), near = new V(), q = new T.Quaternion(), m = new T.Matrix4()
   const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, aim: 0, low: .315, wick: new V(), held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), bones: {hand, chest, head}}
   const capsules = [['pelvis', [0, 0, 0], 'spine_03', 3], ['Head', [0, 0, 0], null, 3], ['thigh_l', [0, 0, 0], 'calf_l', 1.7], ['calf_l', [0, 0, 0], 'foot_l', 1.5], ['thigh_r', [0, 0, 0], 'calf_r', 1.7], ['calf_r', [0, 0, 0], 'foot_r', 1.5], ['upperarm_l', [0, 0, 0], 'lowerarm_l', 1.3], ['lowerarm_l', [0, 0, 0], 'hand_l', 1.3], ['upperarm_r', [0, 0, 0], 'lowerarm_r', 1.4], ['lowerarm_r', [0, 0, 0], 'hand_r', 1.5]]
   actor.updateMatrixWorld(true) // the spine has bones in between, so ends are measured and not read off
@@ -92,9 +92,17 @@ export function createHero(scene, bvh, kit) {
     for (const [x, z] of [[0, 0], [.0016, 0], [-.0016, 0], [0, .0016], [0, -.0016]]) { ray.origin.set(pos.x + x, pos.y + KNEE + .0012, pos.z + z); const h = bvh.raycastFirst(ray, T.DoubleSide); if (h) high = Math.max(high, h.point.y) }
     s.floor = high; pos.y = high > pos.y ? damp(pos.y, high, 26, dt) : damp(pos.y, high, 18, dt)
   }
+  // An apple hangs over the way, and the flame is higher up than whoever carries it. So the match leans aside before it ends up in there.
+  function duck(dt) {
+    let least = 1; if (s.held && s.state !== 'light' && grip.y > -1) {
+      a.copy(tip).setY(tip.y + .0035).sub(grip); const far = a.length() + .0042; ray.direction.copy(a.normalize()); b.set(-a.z, 0, a.x).normalize()
+      for (const k of [0, -.0028, .0028]) { ray.origin.copy(grip).addScaledVector(b, k); const h = bvh.raycastFirst(ray, T.DoubleSide, 0, far); if (h && h.distance / far < least) { least = h.distance / far; n.copy(h.face.normal).setY(0); if (n.dot(ray.direction) > 0 && h.face.normal.dot(ray.direction) > 0) n.negate() } }
+    }
+    if (least < 1 && n.lengthSq() > .01) { aside.addScaledVector(n.normalize(), dt * (4 + 14 * (1 - least))); if (aside.length() > 1.5) aside.setLength(1.5) } else aside.multiplyScalar(Math.exp(-dt * 2.2))
+  }
   const face3 = (dir, rate, dt) => { const to = Math.atan2(dir.x, dir.z), off = Math.atan2(Math.sin(to - s.yaw), Math.cos(to - s.yaw)); s.yaw += off * (1 - Math.exp(-rate * dt)); return off }
   return Object.assign(s, {
-    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.aim = 0; s.low = .315; s.drop = 0; s.held = true; swing.set(0, 0, 0); pole.copy(UP); motion.resetContact(); s.speed = 0; cape.reset(); motion.update(1, {resume: true}) },
+    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.aim = 0; s.low = .315; s.drop = 0; s.held = true; swing.set(0, 0, 0); aside.set(0, 0, 0); pole.copy(UP); grip.copy(pos).setY(-9); motion.resetContact(); s.speed = 0; cape.reset(); motion.update(1, {resume: true}) },
     roll(dir) { if (s.state !== 'move') return false; s.state = 'roll'; s.since = 0; s.dir.copy(dir.lengthSq() > .01 ? dir : a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw))).normalize(); s.safe = DODGE.time * .86; motion.strike(clips.Roll, {fade: .07, rate: clips.Roll.duration * .8 / DODGE.time}); return true },
     reach(at) { if (s.state !== 'move') return false; s.state = 'light'; s.since = 0; s.wick.copy(at); s.dir.subVectors(at, pos).setY(0).normalize(); motion.strike(clips.Interact, {fade: .12, rate: 1.35}); return true },
     hurt(from) { s.state = 'hurt'; s.since = 0; s.safe = 1.6; s.dir.subVectors(pos, from).setY(0).normalize(); vel.copy(s.dir).multiplyScalar(.16); motion.strike(clips.Hit_Chest, {fade: .05, rate: .9}) },
@@ -117,7 +125,7 @@ export function createHero(scene, bvh, kit) {
       // The match is as heavy as a fence post: it swings behind whatever the hands do. To light a candle it goes down to the wick.
       const along = a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); b.copy(vel).multiplyScalar(-1.2).addScaledVector(along, .34).addScaledVector(n.set(along.z, 0, -along.x), -.1); if (s.state === 'roll') b.copy(along).multiplyScalar(1.6)
       if (s.state === 'light' && s.since < .62) { b.subVectors(s.wick, match.mesh.position).setY(0).normalize().multiplyScalar(2.5) }
-      swing.addScaledVector(b.sub(pole).setY(0), dt * 130).multiplyScalar(Math.exp(-dt * 12)); pole.addScaledVector(swing, dt); pole.y = 0; if (pole.length() > 2.7) pole.setLength(2.7); const lean = b.copy(pole).setY(1).normalize()
+      wish.copy(b); duck(dt); b.copy(wish).add(aside); swing.addScaledVector(b.sub(pole).setY(0), dt * 130).multiplyScalar(Math.exp(-dt * 12)); pole.addScaledVector(swing, dt); pole.y = 0; if (pole.length() > 2.7) pole.setLength(2.7); const lean = b.copy(pole).setY(1).normalize()
       s.carry = damp(s.carry, s.held && s.state !== 'roll' ? 1 : 0, s.state === 'roll' || !s.held ? 20 : 9, dt); s.aim = damp(s.aim, s.state === 'light' && s.since < .62 ? 1 : 0, 10, dt)
       // As it burns down the hands move down, away from the flame.
       s.low = damp(s.low, Math.min(.315, lerp(.36, .955, match.left) - .17), 7, dt); rig.updateMatrixWorld(true)

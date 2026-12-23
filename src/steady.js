@@ -29,10 +29,10 @@ export function createSteady(pass, frame, common, camera, coc, zfn) {
     return s/(bc.x*a.y+a.x*bc.y+bc.x*bc.y+d.x*bc.y+bc.x*d.y);
   }
   void main(){
-    vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);float weight=0.,front=2.,low=9.,high=-9.,own=0.;vec2 lead=vec2(0.);
+    vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.),top=vec3(0.),next=vec3(0.);float weight=0.,front=2.,low=9.,high=-9.,own=0.;vec2 lead=vec2(0.);
     for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
       vec2 o=vec2(x,y),q=vUv+o*pixel;vec3 c=split(squeezed(texture2D(frame,q).rgb));
-      vec2 d=o-nudge;float w=exp(-2.3*dot(d,d));sum+=c*w;weight+=w;mean+=c;square+=c*c;
+      vec2 d=o-nudge;float w=exp(-2.3*dot(d,d));sum+=c*w;weight+=w;mean+=c;square+=c*c;if(c.x>top.x){next=top;top=c;}else if(c.x>next.x)next=c;
       if((x+y&1)==0){float z=texture2D(depth,q).x,b=blurOf(metres(z))*BLUR;low=min(low,b);high=max(high,b);if(x==0&&y==0)own=b;if(z<front){front=z;lead=q;}}
     }
     sum/=weight;mean/=9.;vec3 spread=sqrt(max(square/9.-mean*mean,0.));
@@ -53,8 +53,9 @@ export function createSteady(pass, frame, common, camera, coc, zfn) {
     // as loose dots. There the past counts for less, and the neighbours stand in for the frames that are missing.
     if(near){float loss=max(clamp((far-.9)*1.5,0.,1.),smoothstep(.6,3.,length((uv-vUv)/pixel)));k*=1.-.62*loss;sum=mix(sum,mean,.9*loss);}
     // What somebody stood in front of a moment ago has no past of its own yet: without this a runner leaves echoes on wet wood.
+    // One reflection in nine that hits something bright would stand there as a dot, so the two brightest neighbours do not count.
     if(!on)for(int n=0;n<${CAST};n++){vec2 q=(uv-disc[n].xy)*vec2(wide,1.);if(dot(q,q)<disc[n].z*disc[n].z)for(int i=int(span[n].x);i<int(span[n].y);i++){
-      vec2 a2=wasAt[i].xy*vec2(wide,1.),ab=wasAt[i].zw*vec2(wide,1.)-a2,ap=uv*vec2(wide,1.)-a2;if(length(ap-ab*clamp(dot(ap,ab)/max(dot(ab,ab),1e-9),0.,1.))<wasWide[i].x&&b.w>wasWide[i].y){k=0.;sum=mean;}}}
+      vec2 a2=wasAt[i].xy*vec2(wide,1.),ab=wasAt[i].zw*vec2(wide,1.)-a2,ap=uv*vec2(wide,1.)-a2;if(length(ap-ab*clamp(dot(ap,ab)/max(dot(ab,ab),1e-9),0.,1.))<wasWide[i].x&&b.w>wasWide[i].y){k=0.;sum=(mean*9.-top-next)/7.;}}}
     gl_FragColor=vec4(joined(mix(sum,h,k)),mix(own,clamp(old.a,low,high),k));
   }`)
   const plain = new T.Matrix4(), clean = new T.Matrix4()

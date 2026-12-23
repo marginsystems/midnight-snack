@@ -6,6 +6,7 @@ import * as T from 'three'
 import {createSteady, squeeze} from './steady.js'
 import {FIRE, WARM, fires, puddle, turn} from './light.js'
 import {drift} from './mist.js'
+import {LAMPS} from './lamps.js'
 
 const full = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
 const passes = []
@@ -33,7 +34,8 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   float hash(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}`
   const coc = `uniform vec2 sharp;uniform float aperture;
   // Signed blur radius as a fraction of frame height. Negative is in front of the sharp band.
-  float blurOf(float d){return clamp(aperture*(d-clamp(d,sharp.x,sharp.y))/max(d,1e-3)*.0105,-.013,.0105);}`
+  // The table stays readable. What is further away than its edge is the room, and that is only light and colour.
+  float blurOf(float d){return clamp(aperture*(d-clamp(d,sharp.x,sharp.y))/max(d,1e-3)*.0105,-.013,.0105)+aperture*aperture*.0125*smoothstep(.42,1.5,d);}`
 
   const steady = createSteady(pass, frame, common, camera, coc, zfn), held = u(null)
 
@@ -66,7 +68,7 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     float phase=.55*hg(dot(ray,moonDir),.72)+.45*.0796,swallowed=0.,last=0.;
     for(int i=0;i<20;i++){
       float t=(float(i)+jitter)/20.;t=mix(t,t*t,.75)*len;float dt=t-last;last=t;vec3 p=eye+ray*t;float d=thick(p)*mist;swallowed+=d*dt;
-      vec4 s=moonMatrix*vec4(p,1.);s.xyz/=s.w;
+      vec4 s=moonMatrix*vec4(p,1.);s.xyz/=s.w;float side0=float(i)*2.4+jitter*6.2832;s.xy+=vec2(cos(side0),sin(side0))*sqrt(fract(jitter*7.31+float(i)*.37))*.017; // a window is wide, so its light has no hard edge in the air
       float open=(s.x>0.&&s.x<1.&&s.y>0.&&s.y<1.)?step(s.z-.0006,unpackRGBAToDepth(texture2D(moonMap,s.xy))):0.;
       sum+=(moonColor*air*open*phase*haze.z+vec3(.011,.019,.034)*air*haze.w+vec3(.017,.0096,.004)*fairyGlow)*d*dt*exp(-swallowed);
     }
@@ -82,6 +84,8 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
       for(int i=0;i<8;i++){if(float(i)>=n)break;float g=mix(a,b,(float(i)+jitter)/n),t=mid+h*tan(g);vec3 p=eye+ray*t,to=p-at;glow+=thick(p)*(n>4.?seen(taperMap,to,taperSide):1.)*(.6*hg(dot(ray,normalize(-to)),.45)+.4*.0796)*exp(-t*mist*.9);}
       sum+=WARM*candle[k]*glow*(b-a)/(n*h)*mist*haze.y;
     }
+    // the lights at the other end of the room: far away and without shadows, so their glow can be written down
+    vec4 lamp;vec3 shine;${LAMPS.map(({at, spread, mist}) => `lamp=vec4(${[...at, spread].map(v => v.toFixed(4)).join()});shine=vec3(${mist.map(v => v.toFixed(5)).join()});{vec3 to=lamp.xyz-eye;float mid=dot(to,ray),h=sqrt(max(dot(to,to)-mid*mid,0.)+lamp.w*lamp.w);sum+=shine*(atan((len-mid)/h)+atan(mid/h))/h*exp(-swallowed*.6)*mist;}`).join('')}
     gl_FragColor=vec4(sum,exp(-swallowed));
   }`)
   // Puts the mist in front of the picture, and the picture into the wet table.
@@ -133,7 +137,7 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   const mBokeh = pass({map: u(pre.texture), ratio: u(1), time: common.time}, `
   uniform sampler2D map;uniform float ratio;${zfn}
   void main(){
-    vec4 mid=texture2D(map,vUv);float reach=.013,spin=hash(gl_FragCoord.xy)*6.2832;
+    vec4 mid=texture2D(map,vUv);float reach=max(.013,mid.a*1.02),spin=hash(gl_FragCoord.xy)*6.2832;
     vec3 sum=mid.rgb;float w=1.,nearSum=0.,front=0.;
     for(int i=1;i<49;i++){
       float r=sqrt(float(i)/48.),a=float(i)*2.399963+spin;
