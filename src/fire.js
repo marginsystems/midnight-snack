@@ -56,19 +56,24 @@ export function createFlame(scene, tall, wide = tall * .62) {
 const STICK = .0385, THICK = .00165
 // The part above the flame is burnt: black, thinner, a little bent, with an edge that still glows.
 const wood = burnt => {
-  const m = lit(new T.MeshStandardMaterial({color: new T.Color(.66, .47, .27), roughness: .82})), before = m.onBeforeCompile
+  const m = lit(new T.MeshStandardMaterial({color: new T.Color(.8, .52, .29), roughness: .74}), {spill: .5}), before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer); shader.uniforms.burnt = burnt
     const warp = `float up=position.y/${STICK.toFixed(5)},gone=smoothstep(burnt.x-.02,burnt.x+.05,up);vUp=up;`
-    shader.vertexShader = 'uniform vec3 burnt;varying float vUp;varying vec3 vAt;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      ${warp} vAt=position*1000.;transformed.xz*=1.-.42*gone;transformed.x+=gone*gone*.0009*(up-burnt.x)*8.;if(up>burnt.y)transformed.y=burnt.y*${STICK.toFixed(5)};`)
-    shader.fragmentShader = 'uniform vec3 burnt;varying float vUp;varying vec3 vAt;\nfloat lot(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      float fibre=lot(vec2(floor(vAt.x*9.)+floor(vAt.z*9.)*7.,floor(vAt.y*.8)))*.35+.8;diffuseColor.rgb*=fibre;
+    shader.vertexShader = 'uniform vec3 burnt;varying float vUp;varying vec3 vAt,vFace;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      ${warp} vAt=position*1000.;vFace=normal;transformed.xz*=1.-.42*gone;transformed.x+=gone*gone*.0009*(up-burnt.x)*8.;if(up>burnt.y)transformed.y=burnt.y*${STICK.toFixed(5)};`)
+    shader.fragmentShader = 'uniform vec3 burnt;varying float vUp;varying vec3 vAt,vFace;\nfloat lot(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float side=abs(vFace.x)>abs(vFace.z)?vAt.z:vAt.x,close=1.-smoothstep(.25,.75,fwidth(side)*11.),thread=side*11.+.5*sin(vAt.y*.21+side*3.),row=floor(thread),fine=fract(thread);
+      float fibre=mix(.86,.7+.42*lot(vec2(row,floor(vAt.y*.35+lot(vec2(row,3.))*9.)))-.3*smoothstep(.3,.02,min(fine,1.-fine)),close)*(.9+.2*lot(vec2(floor(side*2.6+.3*sin(vAt.y*.17)),1.))),knot=smoothstep(.75,1.,lot(vec2(row,floor(vAt.y*.09))))*close;
+      diffuseColor.rgb*=fibre*mix(vec3(1.),vec3(.72,.55,.42),knot);
       float headed=smoothstep(.915,.93,vUp),char1=smoothstep(burnt.x-.05,burnt.x+.015,vUp);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.022,.014),headed*(1.-char1));
       diffuseColor.rgb=mix(diffuseColor.rgb*mix(vec3(1.),vec3(.55,.36,.2),smoothstep(burnt.x-.16,burnt.x,vUp)),vec3(.012,.01,.009),char1);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance+=vec3(1.,.16,.02)*3.2*burnt.z*exp(-abs(vUp-burnt.x-.03)*26.)*step(burnt.x,.99)*step(.001,1.-burnt.x)*(.5+.5*lot(floor(vAt.xy*7.)));`)
+      // Its own flame stands on top of it and shines down along the wood and into it.
+      { float below=max(burnt.x-vUp,0.);totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.47,.15)*burnt.z*(2.3*exp(-below*15.)+.5*exp(-below*4.2)); }
+      // Behind the flame it is charcoal: an edge that glows, and a few sparks that eat on inside.
+      { float past=vUp-burnt.x,spot=lot(floor(vec2(vAt.x+vAt.z*1.7,vAt.y)*5.));totalEmissiveRadiance+=vec3(1.,.16,.02)*burnt.z*step(burnt.x,.99)*(3.6*exp(-abs(past-.008)*110.)*(.4+.6*spot)+1.5*smoothstep(.8,.95,spot)*smoothstep(.0,.02,past)*exp(-past*24.)); }`)
   }
   m.customProgramCacheKey = () => 'match'; return m
 }
@@ -99,7 +104,7 @@ export function createFires(scene, level) {
     out() { for (const t of teas) { t.on = false; t.level = 0; t.flame.set(0) } fairy = wanted = 0; fires.fairyGlow.value = 0 },
     // `near` is where the action is. The nearest burning tea light gets the live shadows.
     update(dt, time, near, camera, burning) {
-      fairy = damp(fairy, wanted, 2.2, dt); fires.fairyGlow.value = fairy * level.light.fairy * Math.PI * 3.4
+      fairy = damp(fairy, wanted, 2.2, dt); fires.fairyGlow.value = fairy * level.light.fairy * Math.PI * 4.6
       teas.forEach((t, i) => {
         t.since += dt; t.level = damp(t.level, t.on ? 1.32 : 0, t.on ? 3.4 : 7, dt); t.flame.update(dt, time + i * 3.7, t.on ? 1 : 0, camera)
         const now = t.level * (1 + wobble(time, i * 7) * .8 + .5 * Math.exp(-t.since * 3.2) * (t.on ? 1 : 0)); fires.candle.value.setComponent(i, now * CANDELA); fires.candleGlow.value.setComponent(i, now * level.light.candles * Math.PI); fires.tea.value.setComponent(i, now)
@@ -108,7 +113,7 @@ export function createFires(scene, level) {
       ;[taper, ...rest].forEach((l, k) => { const t = teas[order[k]]; l.position.copy(t.at); l.position.x += wobble(time * .7, 3) * .006; l.position.z += wobble(time * .8, 5) * .006; l.intensity = fires.candle.value.getComponent(order[k]) })
       fires.nearest.value.set(0, 0, 0).setComponent(order[0], teas[order[0]].on ? 1 : 0)
       match.intensity = burning * .0125 * (1 + wobble(time * 1.3, 1) * 1.1); match.position.x += wobble(time, 11) * .004; match.position.z += wobble(time, 13) * .004; match.position.y += wobble(time * 1.1, 17) * .003
-      mixProbes(teas.map(t => t.level), fairy * 2.1)
+      mixProbes(teas.map(t => t.level), fairy * 2.8)
     }
   }
 }

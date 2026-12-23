@@ -1,11 +1,12 @@
 // Films the game: node tools/film.mjs out.mp4 [1920x1080] [supersampling]
 // Every picture is one step of exactly 1/60 s, however long it takes to draw, so a busy computer drops none.
 // Needs `npm run dev`, Chrome with a graphics card, and ffmpeg. SHOT=run films a single shot without sound.
+// CHROME=/path/to/a/browser takes that one, so that nothing happens to the film when the everyday Chrome is restarted.
 import {chromium} from 'playwright-core'
 import {spawn, execFileSync} from 'node:child_process'
 import {writeFileSync} from 'node:fs'
 const [out = 'media/film.mp4', size = '1920x1080', over = '1'] = process.argv.slice(2), [w, h] = size.split('x').map(Number), base = process.env.URL || 'http://localhost:5231/'
-const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']})
+const browser = await chromium.launch({...process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: 'chrome'}, headless: true, args: ['--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']})
 const page = await (await browser.newContext({viewport: {width: w, height: h}, deviceScaleFactor: Number(over)})).newPage(); page.on('pageerror', e => console.log('ERROR', e.stack || e.message))
 await page.goto(base + '?film', {waitUntil: 'commit'}); await page.waitForFunction(() => window.ready && window.sharp, null, {timeout: 300000, polling: 200})
 const info = await page.evaluate(async ([w, h, shot]) => {
@@ -15,7 +16,7 @@ const info = await page.evaluate(async ([w, h, shot]) => {
   window.picture = () => {
     x.shadowColor = 'transparent'; x.drawImage(world, 0, 0, w, h); const k = film.title * (1 - film.fade)
     if (k > 0) { const u = h / 1080, y = (1 - k) ** 2 * 26 * u; x.globalAlpha = k; x.textAlign = 'center'; x.shadowColor = '#000c'; x.shadowBlur = 40 * u; x.fillStyle = '#eef3f7'; x.font = `800 ${148 * u}px Fraunces`; x.letterSpacing = -6 * u + 'px'; const a = x.measureText('Midnight ').width; x.font = `italic 600 ${148 * u}px Fraunces`; const b = x.measureText('Snack').width, left = (w - a - b) / 2; x.textAlign = 'left'
-      x.fillStyle = '#eef3f7'; x.font = `800 ${148 * u}px Fraunces`; x.fillText('Midnight', left, 590 * u + y); x.fillStyle = '#ffc46b'; x.font = `italic 600 ${148 * u}px Fraunces`; x.fillText('Snack', left + a, 590 * u + y); x.textAlign = 'center'; x.letterSpacing = '0px'; x.fillStyle = '#eef3f7'; x.font = `500 ${40 * u}px Barlow`; x.fillText('Play it free in your browser', w / 2, 668 * u + y); x.globalAlpha = 1 }
+      x.fillStyle = '#eef3f7'; x.font = `800 ${148 * u}px Fraunces`; x.fillText('Midnight', left, 438 * u + y); x.fillStyle = '#ffc46b'; x.font = `italic 600 ${148 * u}px Fraunces`; x.fillText('Snack', left + a, 438 * u + y); x.textAlign = 'center'; x.letterSpacing = '0px'; x.fillStyle = '#eef3f7'; x.font = `500 ${40 * u}px Barlow`; x.fillText('Play it free in your browser', w / 2, 516 * u + y); x.globalAlpha = 1 }
     return new Promise(r => c.toBlob(b => { const f = new FileReader(); f.onload = () => r(f.result.slice(f.result.indexOf(',') + 1)); f.readAsDataURL(b) }, 'image/jpeg', .97))
   }
   window.reel = async n => { const list = []; while (list.length < n && !film.done) { tick(1 / 60); if (film.live) list.push(await picture()) } return list }

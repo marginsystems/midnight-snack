@@ -11,9 +11,13 @@ const full = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,
 const passes = []
 const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMaterial({uniforms, vertexShader: full, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false})) - 1]
 const u = value => ({value})
-export const ACTORS = 6
+export const ACTORS = 6 // the layer of everything that moves
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
-export const HAZE = new T.Vector4(.5, .6, 1, 1) // the layer of everything that moves
+export const HAZE = new T.Vector4(.74, .74, .52, .42)
+// The mood of the night. air: what the mist makes of moonlight. gleam: how bright a reflection in bare wood may get, and
+// damp: how wet the table is where nothing was spilled. halo: the glow around bright things. rich, deep: colour and contrast.
+// edge: how dark the corners are. teal: how far the shadows turn toward it.
+export const MOOD = {air: u(new T.Vector3(.4, .87, 1.06)), gleam: u(6), damp: u(.5), halo: u(.1), rich: u(1.48), deep: u(.55), edge: u(.7), teal: u(1)}
 
 export function createLens(canvas, scene, camera, moon, match, taper) {
   const renderer = new T.WebGLRenderer({canvas, powerPreference: 'high-performance', alpha: false, antialias: false})
@@ -37,10 +41,10 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   // What is in the air. rgb: light scattered toward the lens. a: how much of what is behind it still comes through.
   // The moon is marched in even steps. Around a flame light falls off so fast that steps are laid out by angle instead.
   const mFog = pass({depth: common.depth, ...eyes3, moonMap: u(null), moonMatrix: u(new T.Matrix4()), moonDir: u(new T.Vector3()), moonColor: u(new T.Color()), time: common.time, turn, mist: u(1), drift: u(null),
-    matchMap: u(null), taperMap: u(null), matchAt: u(new T.Vector3()), matchGlow: u(new T.Vector3()), taperAt: u(new T.Vector3()), taperGlow: u(new T.Vector3()), side: u(1024), taperSide: u(512), teaAt: fires.teaAt, candle: fires.candle, nearest: fires.nearest, fairyGlow: fires.fairyGlow, haze: u(HAZE)}, `
+    matchMap: u(null), taperMap: u(null), matchAt: u(new T.Vector3()), matchGlow: u(new T.Vector3()), taperAt: u(new T.Vector3()), taperGlow: u(new T.Vector3()), side: u(1024), taperSide: u(512), teaAt: fires.teaAt, candle: fires.candle, nearest: fires.nearest, fairyGlow: fires.fairyGlow, haze: u(HAZE), air: MOOD.air}, `
   #include <packing>
   precision highp sampler3D;
-  uniform sampler2D depth,moonMap,matchMap,taperMap;uniform sampler3D drift;uniform mat4 inverse,moonMatrix;uniform vec3 eye,moonDir,moonColor,matchAt,matchGlow,taperAt,taperGlow,teaAt[3],candle,nearest;uniform float time,turn,mist,side,taperSide,fairyGlow;uniform vec4 haze;
+  uniform sampler2D depth,moonMap,matchMap,taperMap;uniform sampler3D drift;uniform mat4 inverse,moonMatrix;uniform vec3 eye,moonDir,moonColor,matchAt,matchGlow,taperAt,taperGlow,teaAt[3],candle,nearest;uniform float time,turn,mist,side,taperSide,fairyGlow;uniform vec4 haze;uniform vec3 air;
   ${zfn}
   const vec3 WARM=vec3(${WARM.join()});
   float thick(vec3 p){
@@ -64,12 +68,12 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
       float t=(float(i)+jitter)/20.;t=mix(t,t*t,.75)*len;float dt=t-last;last=t;vec3 p=eye+ray*t;float d=thick(p)*mist;swallowed+=d*dt;
       vec4 s=moonMatrix*vec4(p,1.);s.xyz/=s.w;
       float open=(s.x>0.&&s.x<1.&&s.y>0.&&s.y<1.)?step(s.z-.0006,unpackRGBAToDepth(texture2D(moonMap,s.xy))):0.;
-      sum+=(moonColor*open*phase*haze.z+vec3(.011,.019,.034)*haze.w+vec3(.017,.0096,.004)*fairyGlow)*d*dt*exp(-swallowed);
+      sum+=(moonColor*air*open*phase*haze.z+vec3(.011,.019,.034)*air*haze.w+vec3(.017,.0096,.004)*fairyGlow)*d*dt*exp(-swallowed);
     }
     // the match
     if(matchGlow.x>0.){
       float mid=dot(matchAt-eye,ray),h=max(length(eye+ray*mid-matchAt),.0012),a=atan(-mid/h),b=atan((len-mid)/h);vec3 glow=vec3(0.);
-      for(int i=0;i<10;i++){float g=mix(a,b,(float(i)+jitter)/10.),t=mid+h*tan(g);vec3 p=eye+ray*t,to=p-matchAt;glow+=thick(p)*seen(matchMap,to,side)*(.6*hg(dot(ray,normalize(-to)),.45)+.4*.0796)*exp(-t*mist*.9);}
+      for(int i=0;i<10;i++){float g=mix(a,b,(float(i)+jitter)/10.),t=mid+h*tan(g);vec3 p=eye+ray*t,to=p-matchAt;glow+=thick(p)*seen(matchMap,to,side)*(.6*hg(dot(ray,normalize(-to)),.45)+.4*.0796)*exp(-t*mist*.9)*mix(.42,1.,smoothstep(-.5,.1,g));} // thinner in front of whoever carries it
       sum+=matchGlow*glow*(b-a)/(10.*h)*mist*haze.x;
     }
     // the tea lights: the nearest with the shadows of whoever walks through it
@@ -81,29 +85,36 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     gl_FragColor=vec4(sum,exp(-swallowed));
   }`)
   // Puts the mist in front of the picture, and the picture into the wet table.
-  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), turn, wet: u(1)}, `
-  uniform sampler2D frame,depth,fog;uniform vec2 pixel;uniform mat4 inverse,screen;uniform vec3 eye;uniform float turn,wet;
+  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), turn, wet: u(1), gleam: MOOD.gleam, damp: MOOD.damp}, `
+  uniform sampler2D frame,depth,fog;uniform vec2 pixel;uniform mat4 inverse,screen;uniform vec3 eye;uniform float turn,wet,gleam,damp;
   ${zfn}${puddle}
   vec3 place(vec2 uv,float z){vec4 w=inverse*vec4(uv*2.-1.,z*2.-1.,1.);return w.xyz/w.w;}
   void main(){
     float z=texture2D(depth,vUv).x,far=metres(z);vec3 c=texture2D(frame,vUv).rgb,p=place(vUv,z);
     if(wet>0.&&abs(p.y)<.0007+far*.0012&&abs(p.x)<.858&&abs(p.z)<.478){
-      vec2 w=wetness(p.xz);vec3 v=normalize(p-eye);float n1=fract(hash(gl_FragCoord.xy)+turn*.618034),n2=fract(hash(gl_FragCoord.yx+17.)+turn*.7548777);
+      vec2 w=wetness(p.xz);w.x=max(w.x,damp);vec3 v=normalize(p-eye);float n1=fract(hash(gl_FragCoord.xy)+turn*.618034),n2=fract(hash(gl_FragCoord.yx+17.)+turn*.7548777);
       // Water is a mirror. A film or bare varnish only smears what it reflects.
       float rough=mix(mix(.052,.026,w.x),.0025,w.y),a=n1*6.2832,r=sqrt(n2)*rough;vec2 tilt=vec2(cos(a),sin(a))*r+(vec2(soft2(p.xz*240.),soft2(p.xz*240.+7.))-.5)*mix(.05,.012,w.y);
       vec3 n=normalize(vec3(tilt.x,1.,tilt.y)),d=reflect(v,n);d.y=max(d.y,.004);
       float fresnel=mix(.03,.02,w.y)+pow(clamp(1.-dot(-v,n),0.,1.),5.)*mix(mix(.3,.62,w.x),1.,w.y),t=.0006+n2*.0008,step1=.0011;
       if(fresnel>.012){
-        vec3 got=vec3(0.);float hit=0.,was=0.;vec2 at=vUv;
+        // open: the last place on its way where nothing stood before the ray.
+        vec3 got=vec3(0.);float hit=1.,was=0.;vec2 at=vUv,open=vUv;bool ahead=true;
         for(int i=0;i<34;i++){
-          was=t;t+=step1*(.75+.5*n1);step1*=1.2;vec4 q=screen*vec4(p+d*t,1.);if(q.w<=0.)break;at=q.xy/q.w*.5+.5;if(at.x<0.||at.y<0.||at.x>1.||at.y>1.)break;
-          float there=metres(texture2D(depth,at).x),deep=q.w-there;
-          if(deep>0.&&deep<step1*1.6+.004){
-            float lo=was,hi=t;for(int k=0;k<5;k++){float m=(lo+hi)*.5;q=screen*vec4(p+d*m,1.);at=q.xy/q.w*.5+.5;if(q.w-metres(texture2D(depth,at).x)>0.)hi=m;else lo=m;}
-            hit=1.;break;
+          was=t;t+=step1*(.75+.5*n1);step1*=1.2;vec4 q=screen*vec4(p+d*t,1.);if(q.w<=0.){hit=0.;break;}at=q.xy/q.w*.5+.5;if(at.x<0.||at.y<0.||at.x>1.||at.y>1.){hit=0.;break;}
+          float deep=q.w-metres(texture2D(depth,at).x);
+          if(deep<=0.){open=at;ahead=true;continue;}
+          if(deep<step1*1.6+.004){
+            float lo=was,hi=t;for(int k=0;k<5;k++){float m=(lo+hi)*.5;q=screen*vec4(p+d*m,1.);at=q.xy/q.w*.5+.5;deep=q.w-metres(texture2D(depth,at).x);if(deep>0.)hi=m;else lo=m;}
+            if(abs(deep)<.0007+step1*.12)open=at;
+            // It went behind the edge of something, a match for instance, and what is there cannot be seen from here. What can be seen right beside that edge stands in for it.
+            else if(ahead){q=screen*vec4(p+d*lo,1.);at=q.xy/q.w*.5+.5;vec2 back=open-at;open=at+back*min(1.,3./max(length(back/pixel),.001));}
+            break;
           }
+          ahead=false;
         }
-        if(hit>0.){vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);got=texture2D(frame,at).rgb;got*=min(1.,mix(.32,9.,w.y)/max(got.r,max(got.g,max(got.b,.001))))*e.x*e.y;}
+        at=open;
+        if(hit>0.){vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);vec4 air=texture2D(fog,at);got=texture2D(frame,at).rgb*air.a+air.rgb;got*=min(1.,mix(gleam,9.,w.y)/max(got.r,max(got.g,max(got.b,.001))))*e.x*e.y;}
         c+=got*fresnel*wet;
       }
     }
@@ -141,14 +152,14 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   vec3 s(vec2 o){vec3 c=min(texture2D(map,vUv+o*pixel).rgb,vec3(30.));if(first>.5){float l=max(c.r,max(c.g,c.b));c*=smoothstep(.9,3.2,l);}return c;}
   void main(){gl_FragColor=vec4((s(vec2(0.))*4.+s(vec2(1.,1.))+s(vec2(-1.,1.))+s(vec2(1.,-1.))+s(vec2(-1.,-1.))+(s(vec2(1.4,0.))+s(vec2(-1.4,0.))+s(vec2(0.,1.4))+s(vec2(0.,-1.4)))*2.)/16.,1.);}`)
   const mUp = pass({map: u(null), base: u(null), pixel: u(new T.Vector2())}, `uniform sampler2D map,base;uniform vec2 pixel;void main(){vec3 c=vec3(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)c+=texture2D(map,vUv+vec2(x,y)*pixel).rgb*(x==0?2.:1.)*(y==0?2.:1.);gl_FragColor=vec4(c/16.*.95+texture2D(base,vUv).rgb,1.);}`)
-  const mEnd = pass({held, pixel: common.pixel, bokeh: u(bokeh.texture), bloom: u(ups[0].texture), time: common.time, speed: u(0), fade: u(0), exposure: u(1), grey: u(0), ratio: u(1), cold: u(1)}, `
-  uniform sampler2D held,bokeh,bloom;uniform vec2 pixel;uniform float time,speed,fade,exposure,grey,ratio,cold;${squeeze}
+  const mEnd = pass({held, pixel: common.pixel, bokeh: u(bokeh.texture), bloom: u(ups[0].texture), time: common.time, speed: u(0), fade: u(0), exposure: u(1), grey: u(0), ratio: u(1), cold: u(1), halo: MOOD.halo, rich: MOOD.rich, deep: MOOD.deep, edge: MOOD.edge, teal: MOOD.teal}, `
+  uniform sampler2D held,bokeh,bloom;uniform vec2 pixel;uniform float time,speed,fade,exposure,grey,ratio,cold,halo,rich,deep,edge,teal;${squeeze}
   // AgX, Troy Sobotka. Polynomial fit by Benjamin Wrensch.
   vec3 agx(vec3 v){
     v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*v;
     v=clamp((log2(max(v,1e-10))+12.47393)/16.5,0.,1.);
     vec3 a=v*v,b=a*a;v=15.5*b*a-40.14*b*v+31.96*b-6.868*a*v+.4298*a+.1191*v-.00232;
-    float l=dot(v,vec3(.2126,.7152,.0722));v=pow(max(v,0.),vec3(1.22,1.24,1.27));v=l+1.32*(v-l);
+    float l=dot(v,vec3(.2126,.7152,.0722));v=pow(max(v,0.),vec3(1.22,1.24,1.27));v=l+rich*(v-l);
     v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v;
     return clamp(v,0.,1.);
   }
@@ -160,11 +171,11 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     if(speed>.01){sharp=vec3(0.);for(int i=0;i<8;i++)sharp+=opened(texture2D(held,q-p*speed*float(i)*.0065*smoothstep(.02,.3,r)).rgb);sharp/=8.;}
     vec4 soft=texture2D(bokeh,q);
     float k=max(smoothstep(.0009,.0028,abs(b)),soft.a);
-    vec3 c=mix(sharp,soft.rgb,k)+texture2D(bloom,q).rgb*.075;
-    c*=exposure*(1.-.7*smoothstep(.12,.62,r));
+    vec3 c=mix(sharp,soft.rgb,k)+texture2D(bloom,q).rgb*halo;
+    c*=exposure*(1.-edge*smoothstep(.12,.62,r));
     c=agx(c);
     // Moonlight pulls the dark parts toward teal, fire pulls the bright ones toward gold.
-    float l=dot(c,vec3(.2126,.7152,.0722));c+=vec3(-.018,.004,.022)*cold*(1.-smoothstep(0.,.42,l))*smoothstep(0.,.05,l)+vec3(.02,.004,-.022)*smoothstep(.45,.95,l);c=mix(c,c*c*(3.-2.*c),.22);
+    float l=dot(c,vec3(.2126,.7152,.0722));c+=vec3(-.018,.004,.022)*teal*cold*(1.-smoothstep(0.,.42,l))*smoothstep(0.,.05,l)+vec3(.02,.004,-.022)*smoothstep(.45,.95,l);c=mix(c,c*c*(3.-2.*c),deep);
     c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*vec3(1.02,.98,.92),grey);
     c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)*.007; // enough to hide banding, and it stands still
     c+=(fract(sin(dot(gl_FragCoord.xy+fract(time*7.)*91.,vec2(39.3468,11.135)))*24634.6345)-.5)*.016*(1.-l)*(.4+l); // film grain

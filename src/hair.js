@@ -102,6 +102,7 @@ void main() {
     float behind = pow(max(0., dot(-V, L)), 3.);
     col += (albedo * .9 + .008) * sun * behind * smoothstep(.25, 1., vT) * .55;
   #endif
+  col += (albedo * .9 + .02) * outline(N, V) * smoothstep(.15, 1., vT) * 1.5;
   // The match and the tea lights: the same strand, lit from close by.
   #if NUM_POINT_LIGHTS > 0
     PointLight lamp; vec3 P = (viewMatrix * vec4(vWorld, 1.)).xyz;
@@ -109,6 +110,9 @@ void main() {
     for (int i = 0; i < NUM_POINT_LIGHTS; i ++) {
       lamp = pointLights[i];
       { vec3 to = lamp.position - P; float far = length(to); vec3 M = (vec4(to / far, 0.) * viewMatrix).xyz, fire = lamp.color * min(1. / (far * far), 2600.);
+        #if UNROLLED_LOOP_INDEX == 0
+          { float round = dot(N, M) * .5 + .5; col += albedo * min(fire, vec3(9.)) * RECIPROCAL_PI * round * round * deep * .16; }
+        #endif
         #if UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS
           fire *= coatFire(pointShadowMap[i], pointLightShadows[i].shadowMapSize, turn, .0026, vPointShadowCoord[i].xyz, pointLightShadows[i].shadowCameraNear, pointLightShadows[i].shadowCameraFar);
         #endif

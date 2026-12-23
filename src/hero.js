@@ -25,7 +25,7 @@ export async function loadHero() {
 // One cloth texture for the whole outfit, dyed piece by piece.
 const DYE = {Hood: [.62, .035, .022, 1], Body: [.5, .032, .022, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
 function dyed(material, [r, g, b, amount]) {
-  const m = lit(material.clone(), {bounceScale: 1.25}), before = m.onBeforeCompile
+  const m = lit(material.clone(), {bounceScale: 1.25, spill: .55, edge: 2.4}), before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)
     // The weave: at this size a thread is as thick as a finger.
@@ -39,21 +39,44 @@ function dyed(material, [r, g, b, amount]) {
 export function createHero(scene, bvh, kit) {
   const rig = new T.Group(), actor = kit.man.scene; rig.add(actor); scene.add(rig); rig.matrixWorldAutoUpdate = true
   const face = actor.getObjectByName('Eyes'), pieces = []; kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_')) pieces.push(o) })
-  for (const p of pieces) { p.bind(face.skeleton, face.bindMatrix); face.parent.add(p); const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]; if (/Ranger/.test(p.material.name) && dye) p.material = dyed(p.material, dye); else lit(p.material, {bounceScale: 1.2}) }
-  actor.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.layers.enable(ACTORS); if (!pieces.includes(o)) lit(o.material, {bounceScale: 1.2}) })
+  for (const p of pieces) { p.bind(face.skeleton, face.bindMatrix); face.parent.add(p); const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]; if (/Ranger/.test(p.material.name) && dye) p.material = dyed(p.material, dye); else lit(p.material, {bounceScale: 1.2, spill: .6, edge: 2.4}) }
+  actor.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.layers.enable(ACTORS); if (!pieces.includes(o)) lit(o.material, {bounceScale: 1.2, spill: .6, edge: 2.4}) })
   const clips = Object.fromEntries(CLIPS.map(n => [n, fitClip(kit[n].animations[0], kit[n].scene, actor)])), contact = strideContact(actor)
   const motion = characterMotion(actor, {idle: clips.Idle_Loop, gaits: [{clip: clips.Walk_Loop, groundSpeed: 1.04, shortSpeed: .93}, {clip: clips.Jog_Fwd_Loop, groundSpeed: 5.6, jog: true, shortSpeed: 3.6}, {clip: clips.Sprint_Loop, groundSpeed: 8.6, jog: true, shortSpeed: 7}], contact})
-  // The arm that carries the match keeps the pose of the torch clip, whatever the legs do.
-  const bone = n => actor.getObjectByName(n), ARM = /^(clavicle|upperarm|lowerarm|hand|index|middle|ring|pinky|thumb).*_r$/, arm = []
-  for (const t of clips.Idle_Torch_Loop.tracks) { const [name, what] = t.name.split('.'); if (what === 'quaternion' && ARM.test(name)) arm.push({bone: bone(name), q: new T.Quaternion().fromArray(t.values, 0)}) }
+  // For someone this small the match is as thick as a fence post, so it takes both hands. The arms are solved from where it is.
+  // In both hands Y runs along the fingers and Z to the thumb; the right palm faces -X, the left one +X.
+  const bone = n => actor.getObjectByName(n), FINGER = /^(index|middle|ring|pinky|thumb)_(0\d)_r$/, turned = (q, by) => q.multiply(new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), by))
+  const arms = ['r', 'l'].map(k => ({k, upper: bone('upperarm_' + k), lower: bone('lowerarm_' + k), hand: bone('hand_' + k), fingers: []}))
+  for (const t of clips.Idle_Torch_Loop.tracks) {
+    // The torch clip makes a tight fist. Around a post the knuckles stay open and the fingers bend at its corner.
+    const [name, what] = t.name.split('.'), f = what === 'quaternion' && FINGER.exec(name); if (!f) continue
+    const shut = new T.Quaternion().fromArray(t.values, 0); if (f[1] !== 'thumb') turned(shut, {'01': -1.1, '02': .05, '03': -.75}[f[2]] || 0)
+    arms[0].fingers.push([bone(name), shut]); arms[1].fingers.push([bone(name.slice(0, -1) + 'l'), new T.Quaternion(shut.x, -shut.y, -shut.z, shut.w)])
+  }
   const hand = bone('hand_r'), palm = bone('middle_01_r'), chest = bone('spine_03'), head = bone('Head'), match = createMatch(scene)
   const pos = new V(), vel = new V(), look = new V(), grip = new V(), tip = new V(), pole = new V(0, 1, 0), swing = new V(), a = new V(), b = new V(), n = new V(), wish = new V(), ray = new T.Ray(), seg = new T.Line3(), box = new T.Box3(), hit = new V(), near = new V(), q = new T.Quaternion(), m = new T.Matrix4()
-  const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), bones: {hand, chest, head}}
+  const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, aim: 0, low: .315, wick: new V(), held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), bones: {hand, chest, head}}
   const capsules = [['pelvis', [0, 0, 0], 'spine_03', 3], ['Head', [0, 0, 0], null, 3], ['thigh_l', [0, 0, 0], 'calf_l', 1.7], ['calf_l', [0, 0, 0], 'foot_l', 1.5], ['thigh_r', [0, 0, 0], 'calf_r', 1.7], ['calf_r', [0, 0, 0], 'foot_r', 1.5], ['upperarm_l', [0, 0, 0], 'lowerarm_l', 1.3], ['lowerarm_l', [0, 0, 0], 'hand_l', 1.3], ['upperarm_r', [0, 0, 0], 'lowerarm_r', 1.4], ['lowerarm_r', [0, 0, 0], 'hand_r', 1.5]]
   actor.updateMatrixWorld(true) // the spine has bones in between, so ends are measured and not read off
   s.solid = capsules.map(([on, from, to, r]) => ({on: bone(on), a: new V(...from), b: to ? bone(on).worldToLocal(bone(to).getWorldPosition(new V())) : new V(0, .16, 0), r}))
   const cape = createCape(scene, {left: bone('upperarm_l'), right: bone('upperarm_r'), neck: bone('neck_01') || head, chest, pelvis: bone('pelvis'), legs: ['l', 'r'].map(k => ['thigh_', 'calf_', 'foot_'].map(o => bone(o + k)))}, SIZE); s.cape = cape; s.solid.push(...cape.solid)
   s.solid.push({on: match.mesh, a: new V(0, .001, 0), b: new V(0, .037, 0), r: 1.6})
+
+  // Shoulder, elbow, wrist: `at` is the middle of the wood, `up` its direction, `fingers` where they should point.
+  const S = new V(), W = new V(), E = new V(), X = new V(), Y = new V(), Z = new V(), P = new V(), F = new V(), Qa = new T.Quaternion(), Qb = new T.Quaternion(), Qc = new T.Quaternion()
+  const basis = (out, y, x) => out.setFromRotationMatrix(m.makeBasis(x, y, Z.crossVectors(x, y)))
+  function hold({k, upper, lower, hand: palm, fingers}, at, up, point, elbow, wide, weight) {
+    upper.getWorldPosition(S); lower.getWorldPosition(E); palm.getWorldPosition(W); const l1 = S.distanceTo(E), l2 = E.distanceTo(W)
+    F.copy(point).addScaledVector(up, -point.dot(up)).normalize(); P.crossVectors(F, up); if (k === 'r') P.negate()
+    W.copy(at).addScaledVector(P, -wide).addScaledVector(F, -.078).sub(S); const far = Math.min(W.length(), (l1 + l2) * .992); W.normalize()
+    const along = (l1 * l1 - l2 * l2 + far * far) / (2 * far); Y.copy(elbow).addScaledVector(W, -elbow.dot(W)).normalize()
+    E.copy(W).multiplyScalar(along).addScaledVector(Y, Math.sqrt(Math.max(0, l1 * l1 - along * along))); W.multiplyScalar(far).sub(E).normalize(); E.normalize(); X.crossVectors(E, W).normalize()
+    basis(Qa, E, X); basis(Qb, W, X); Qc.setFromRotationMatrix(m.makeBasis(X.crossVectors(F, up), F, up))
+    // Half of the turn of the hand happens in the forearm.
+    q.copy(Qb).invert().multiply(Qc); const roll = 2 * Math.atan2(q.y, q.w); Qb.multiply(q.setFromAxisAngle(UP, Math.atan2(Math.sin(roll), Math.cos(roll)) * .5))
+    q.copy(Qb).invert().multiply(Qc); palm.quaternion.slerp(q, weight); q.copy(Qa).invert().multiply(Qb); lower.quaternion.slerp(q, weight)
+    upper.parent.getWorldQuaternion(q).invert().multiply(Qa); upper.quaternion.slerp(q, weight); for (const [o, to] of fingers) o.quaternion.slerp(to, weight)
+  }
 
   // Push the capsule out of whatever it is in, sideways only.
   function clear() {
@@ -71,9 +94,9 @@ export function createHero(scene, bvh, kit) {
   }
   const face3 = (dir, rate, dt) => { const to = Math.atan2(dir.x, dir.z), off = Math.atan2(Math.sin(to - s.yaw), Math.cos(to - s.yaw)); s.yaw += off * (1 - Math.exp(-rate * dt)); return off }
   return Object.assign(s, {
-    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.held = true; swing.set(0, 0, 0); pole.copy(UP); motion.resetContact(); s.speed = 0; cape.reset(); motion.update(1, {resume: true}) },
+    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.aim = 0; s.low = .315; s.drop = 0; s.held = true; swing.set(0, 0, 0); pole.copy(UP); motion.resetContact(); s.speed = 0; cape.reset(); motion.update(1, {resume: true}) },
     roll(dir) { if (s.state !== 'move') return false; s.state = 'roll'; s.since = 0; s.dir.copy(dir.lengthSq() > .01 ? dir : a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw))).normalize(); s.safe = DODGE.time * .86; motion.strike(clips.Roll, {fade: .07, rate: clips.Roll.duration * .8 / DODGE.time}); return true },
-    reach(at) { if (s.state !== 'move') return false; s.state = 'light'; s.since = 0; s.dir.subVectors(at, pos).setY(0).normalize(); motion.strike(clips.Interact, {fade: .12, rate: 1.35}); return true },
+    reach(at) { if (s.state !== 'move') return false; s.state = 'light'; s.since = 0; s.wick.copy(at); s.dir.subVectors(at, pos).setY(0).normalize(); motion.strike(clips.Interact, {fade: .12, rate: 1.35}); return true },
     hurt(from) { s.state = 'hurt'; s.since = 0; s.safe = 1.6; s.dir.subVectors(pos, from).setY(0).normalize(); vel.copy(s.dir).multiplyScalar(.16); motion.strike(clips.Hit_Chest, {fade: .05, rate: .9}) },
     die(from) { s.state = 'dead'; s.since = 0; s.dir.subVectors(pos, from).setY(0).normalize(); vel.copy(s.dir).multiplyScalar(.2); s.held = false; motion.strike(clips.Death_Knockback, {fade: .05, rate: .8}) },
     // `way` is where to go: world directions, length 0 to 1.
@@ -91,14 +114,21 @@ export function createHero(scene, bvh, kit) {
       // Life size, at the origin: this is where the clips and the feet agree.
       rig.position.set(0, 0, 0); rig.quaternion.identity(); rig.scale.setScalar(1); rig.updateMatrixWorld(true)
       motion.update(dt, {speed: s.speed / SIZE, resume})
-      s.carry = damp(s.carry, s.held && (s.state === 'move' || s.state === 'hurt') ? 1 : s.state === 'light' ? .35 : 0, s.state === 'move' ? 9 : 20, dt); if (s.carry > .002) for (const {bone: o, q: to} of arm) o.quaternion.slerp(to, s.carry)
+      // The match is as heavy as a fence post: it swings behind whatever the hands do. To light a candle it goes down to the wick.
+      const along = a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); b.copy(vel).multiplyScalar(-1.2).addScaledVector(along, .34).addScaledVector(n.set(along.z, 0, -along.x), -.1); if (s.state === 'roll') b.copy(along).multiplyScalar(1.6)
+      if (s.state === 'light' && s.since < .62) { b.subVectors(s.wick, match.mesh.position).setY(0).normalize().multiplyScalar(2.5) }
+      swing.addScaledVector(b.sub(pole).setY(0), dt * 130).multiplyScalar(Math.exp(-dt * 12)); pole.addScaledVector(swing, dt); pole.y = 0; if (pole.length() > 2.7) pole.setLength(2.7); const lean = b.copy(pole).setY(1).normalize()
+      s.carry = damp(s.carry, s.held && s.state !== 'roll' ? 1 : 0, s.state === 'roll' || !s.held ? 20 : 9, dt); s.aim = damp(s.aim, s.state === 'light' && s.since < .62 ? 1 : 0, 10, dt)
+      // As it burns down the hands move down, away from the flame.
+      s.low = damp(s.low, Math.min(.315, lerp(.36, .955, match.left) - .17), 7, dt); rig.updateMatrixWorld(true)
+      if (s.carry > .002) {
+        chest.getWorldPosition(grip); grip.x += lerp(-.27, -.235, s.aim); grip.y -= lerp(.19, .2, s.aim); grip.z += lerp(.3, .2, s.aim); const up = n.copy(lean).applyAxisAngle(UP, -s.yaw)
+        hold(arms[0], grip, up, hit.set(.12, -.1, 1), near.set(-.55, -.8, -.35), .087, s.carry); hold(arms[1], wish.copy(grip).addScaledVector(up, lerp(.25, .13, s.aim)), up, hit.set(-.55, -.1, .83), near.set(.75, -.75, .1), .096, s.carry)
+      }
       rig.position.copy(pos); rig.quaternion.setFromAxisAngle(UP, s.yaw); rig.scale.setScalar(SIZE); rig.updateMatrixWorld(true)
-      chest.getWorldPosition(s.chest); head.getWorldPosition(s.head); hand.getWorldPosition(a); palm.getWorldPosition(grip); grip.lerp(a, .2)
-      // The match is as heavy as a fence post: it swings behind whatever the hand does.
-      const along = a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); b.copy(vel).multiplyScalar(-1.6).addScaledVector(along, s.state === 'light' ? 1.05 : .27).addScaledVector(n.set(along.z, 0, -along.x), -.1); if (s.state === 'roll') b.copy(along).multiplyScalar(1.6)
-      swing.addScaledVector(b.sub(pole).setY(0), dt * 130).multiplyScalar(Math.exp(-dt * 12)); pole.addScaledVector(swing, dt); pole.y = 0; if (pole.length() > 1.7) pole.setLength(1.7); const lean = b.copy(pole).setY(1).normalize()
-      if (s.held) { match.mesh.quaternion.setFromUnitVectors(UP, lean).multiply(q.setFromAxisAngle(UP, s.yaw)); match.mesh.position.copy(grip).addScaledVector(lean, -match.length * .27) }
-      else { s.drop = (s.drop || 0) + dt; const p = match.mesh.position; p.addScaledVector(vel, dt * .7); p.y = Math.max(.0009, p.y - dt * .09); q.setFromUnitVectors(UP, a.set(s.dir.x, .01, s.dir.z).normalize()); match.mesh.quaternion.slerp(q, 1 - Math.exp(-dt * 9)) }
+      chest.getWorldPosition(s.chest); head.getWorldPosition(s.head); hand.getWorldPosition(a); palm.getWorldPosition(hit); hit.lerp(a, .2); if (s.carry > .002) grip.applyMatrix4(rig.matrixWorld).lerp(hit, 1 - s.carry); else grip.copy(hit)
+      if (s.held) { match.mesh.quaternion.setFromUnitVectors(UP, lean).multiply(q.setFromAxisAngle(UP, s.yaw)); match.mesh.position.copy(grip).addScaledVector(lean, -match.length * s.low) }
+      else { s.drop = (s.drop || 0) + dt; const p = match.mesh.position; p.addScaledVector(vel, dt * .7).addScaledVector(a.set(s.dir.z, 0, -s.dir.x), dt * .085 * Math.exp(-s.drop * 7)); /* beside them, not on them */ p.y = Math.max(.0009, p.y - dt * .09); q.setFromUnitVectors(UP, a.set(s.dir.x, .01, s.dir.z).normalize()); match.mesh.quaternion.slerp(q, 1 - Math.exp(-dt * 9)) }
       match.mesh.updateMatrixWorld(true); match.tip(tip); cape.update(Math.max(dt, 1e-4), s.state === 'roll' || s.state === 'dead' ? 1 : 0)
     },
     // What darkens the table under it.

@@ -6,7 +6,8 @@ import {preview} from 'vite'
 import assert from 'node:assert/strict'
 
 const server = await preview({preview: {port: 5233}, logLevel: 'warn'}), url = server.resolvedUrls.local[0]
-const browser = await chromium.launch({...(process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: 'chrome'}), args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
+const box = process.env.MERGESTORM_BOX === '1' // there the driver of the system draws faster than the one inside the browser
+const browser = await chromium.launch({...(process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: 'chrome'}), args: ['--mute-audio', '--ignore-gpu-blocklist', ...(box ? ['--use-gl=angle', '--use-angle=gl-egl'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])]})
 const bad = []
 async function open(phone) {
   const page = await (await browser.newContext({viewport: {width: 844, height: 390}, isMobile: phone, hasTouch: phone})).newPage()
