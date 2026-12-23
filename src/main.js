@@ -46,7 +46,8 @@ function begin() {
   set(); screen('play'); hands.lock(); strike(); hint(coarse ? 'Left thumb walks, right thumb looks' : 'WASD to walk, mouse to look', 3600)
 }
 function strike() { game.burning = 1; game.left = 1; flame.kick(24); audio.play('strike'); sparks.burst(hero.match.tip(tip), 26, .8); cam.kick = 3 }
-function pause() { if (game.screen === 'play' && !game.over) menu('pause', 'Hold', 'still', 'It only sees what moves.', 'Go on') }
+// Next to a lit candle it breaks off before it leaps (hunter.js). A leap already in the air still lands.
+function pause() { if (game.screen === 'play' && !game.over) menu('pause', 'Hold', 'on', 'It will not pounce by candlelight.', 'Go on') }
 // The button says what will be heard. A browser stays silent until something is pressed, so the sound itself comes on with the first match.
 let loud = true; try { loud = localStorage.getItem('midnight-snack-sound') !== 'off' } catch {}
 function told() { const b = $('#sound'); b.setAttribute('aria-pressed', loud); b.setAttribute('aria-label', loud ? 'Turn sound off' : 'Turn sound on') }
