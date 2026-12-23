@@ -1,0 +1,57 @@
+// The cape: a cloth of points held together by threads, hung from the shoulders. It swings, drags in a run and lets the fire shine through.
+import * as T from 'three'
+import {lit} from './light.js'
+import {ACTORS} from './lens.js'
+const V = T.Vector3, {lerp} = T.MathUtils, W = 13, H = 17, n = W * H
+export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size) {
+  const at = new Float32Array(n * 3), was = new Float32Array(n * 3), uv = [], index = [], threads = [], LONG = 1.14 * size, TOP = .43 * size, WIDE = 1.02 * size, STEP = LONG / (H - 1), G = 9.81 * size
+  const wide = j => lerp(TOP, WIDE, (j / (H - 1)) ** .75) / (W - 1), id = (i, j) => j * W + i
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    uv.push(i / (W - 1), j / (H - 1)); const k = id(i, j)
+    if (i < W - 1) threads.push([k, k + 1, wide(j), .8]); if (j < H - 1) threads.push([k, k + W, STEP, 1]); if (i < W - 1 && j < H - 1) { threads.push([k, k + W + 1, Math.hypot(STEP, wide(j)), .35], [k + 1, k + W, Math.hypot(STEP, wide(j)), .35]); index.push(k, k + W, k + 1, k + 1, k + W, k + W + 1) }
+    if (i < W - 2) threads.push([k, k + 2, wide(j) * 2, .12]); if (j < H - 2) threads.push([k, k + W * 2, STEP * 2, .2]) // it bends, but not like paper
+  }
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(at, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index)
+  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.42, .018, .012), roughness: .84, side: T.DoubleSide}), {bounceScale: 1.35}), before = cloth.onBeforeCompile
+  cloth.defines = {...cloth.defines, USE_UV: ''}
+  cloth.onBeforeCompile = function (shader, renderer) {
+    before.call(this, shader, renderer)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 w = vUv * vec2(150., 190.); float far = 1. - smoothstep(.3, 1.3, length(fwidth(w))), weave = sin(w.x * 6.2832) * sin(w.y * 6.2832), edge = min(min(vUv.x, 1. - vUv.x) * .9, 1. - vUv.y), hem = smoothstep(.052, .046, edge) * smoothstep(.018, .024, edge);
+        diffuseColor.rgb *= 1. + .22 * weave * far; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .34, .09), hem * .85); }`)
+      .replace('#include <lights_fragment_end>', `
+      #if NUM_POINT_LIGHTS > 0
+      { vec3 to = pointLights[ 0 ].position - geometryPosition; float d = length( to ); reflectedLight.directDiffuse += max( dot( -geometryNormal, to / d ), 0. ) * .55 * pointLights[ 0 ].color * getDistanceAttenuation( d, pointLights[ 0 ].distance, pointLights[ 0 ].decay ) * BRDF_Lambert( material.diffuseColor ) * vec3( 1., .5, .4 ); }
+      #endif
+      #include <lights_fragment_end>`)
+  }
+  cloth.customProgramCacheKey = () => 'cape'
+  const mesh = new T.Mesh(geo, cloth); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.layers.enable(ACTORS); scene.add(mesh)
+  // Four rails across the cloth, so that the picture knows how it moved.
+  const rails = [2, 6, 10, 14].map(j => { const o = new T.Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.row = j; return o }), solid = rails.map(on => ({on, a: new V(-.5, 0, 0), b: new V(.5, 0, 0), r: 2.1}))
+  const L = new V(), R = new V(), N = new V(), C = new V(), P = new V(), across = new V(), up = new V(), back = new V(), mid = new V(), v = new V(), a = new V(), b = new V(), hit = new V(), seg = new T.Line3(), x = new V(), y = new V(), z = new V(); let clock = 0, first = true
+  function hang(k, i, out) { const t = i / (W - 1) * 2 - 1, bow = 1 - t * t; return out.copy(mid).addScaledVector(across, -t * .4 * -1).addScaledVector(up, (.045 + .045 * bow) * size).addScaledVector(back, (.03 + .1 * bow) * size) }
+  function frame() { left.getWorldPosition(L); right.getWorldPosition(R); neck.getWorldPosition(N); chest.getWorldPosition(C); pelvis.getWorldPosition(P); across.subVectors(R, L); mid.addVectors(L, R).multiplyScalar(.5); up.subVectors(N, C).normalize(); back.crossVectors(across, up).normalize() }
+  function limb(k, from, to, r) { seg.start.copy(from); seg.end.copy(to); v.fromArray(at, k); seg.closestPointToPoint(v, true, hit); v.sub(hit); const d = v.length(); if (d < r) { if (v.dot(back) < 0 && d < r * .8) v.addScaledVector(back, r - v.dot(back)); v.setLength(r).add(hit); v.toArray(at, k) } }
+  const knees = legs.map(l => l.map(() => new V()))
+  return {
+    mesh, solid, reset() { first = true },
+    update(dt, tumbling = 0) {
+      frame(); clock += dt
+      if (first) { first = false; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = id(i, j) * 3; hang(k, i, v); v.y -= j * STEP * .97; v.addScaledVector(back, j * STEP * .16); v.addScaledVector(across, (i / (W - 1) - .5) * .5 * j / H); v.toArray(at, k); v.toArray(was, k) } }
+      legs.forEach((l, i) => l.forEach((o, j) => o.getWorldPosition(knees[i][j]))); const steps = Math.max(1, Math.round(dt / .0085)), h = dt / steps, keep = Math.exp(-h * (1.5 + tumbling * 6))
+      for (let turn = 0; turn < steps; turn++) {
+        for (let k = W; k < n; k++) { const q = k * 3, gust = Math.sin(clock * 2.1 + at[q] * 160 + at[q + 1] * 90) * .5 + Math.sin(clock * 3.7 + at[q + 2] * 210) * .3
+          for (let c = 0; c < 3; c++) { const now = at[q + c]; at[q + c] += (now - was[q + c]) * keep + ((c === 1 ? -G : 0) + (c === 0 ? back.x : c === 2 ? back.z : 0) * gust * G * .16) * h * h; was[q + c] = now } }
+        for (let i = 0; i < W; i++) { hang(0, i, v); v.toArray(at, i * 3); v.toArray(was, i * 3) }
+        for (let round = 0; round < 5; round++) for (const [i, j, far, stiff] of threads) {
+          const p = i * 3, q = j * 3, dx = at[q] - at[p], dy = at[q + 1] - at[p + 1], dz = at[q + 2] - at[p + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9, pin = i < W, pull = (d - far) / d * stiff * (j < W ? 0 : 1), mine = pin ? 0 : .5, other = pin ? 1 : .5
+          at[p] += dx * pull * mine; at[p + 1] += dy * pull * mine; at[p + 2] += dz * pull * mine; at[q] -= dx * pull * other; at[q + 1] -= dy * pull * other; at[q + 2] -= dz * pull * other
+        }
+        for (let j = 1; j < H; j++) for (let i = 0; i < W; i++) { const k = id(i, j) * 3; limb(k, P, C, .2 * size); for (const l of knees) { limb(k, l[0], l[1], .1 * size); limb(k, l[1], l[2], .078 * size) } if (at[k + 1] < .0005) { at[k + 1] = .0005; was[k] = lerp(was[k], at[k], .3); was[k + 2] = lerp(was[k + 2], at[k + 2], .3) } }
+      }
+      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals()
+      for (const o of rails) { a.fromArray(at, id(1, o.row) * 3); b.fromArray(at, id(W - 2, o.row) * 3); x.subVectors(b, a); y.fromArray(at, id(W >> 1, o.row - 1) * 3).sub(v.fromArray(at, id(W >> 1, o.row + 1) * 3)).normalize(); z.crossVectors(x, y).normalize(); o.matrixWorld.makeBasis(x, y, z).setPosition(a.add(b).multiplyScalar(.5)) }
+    }
+  }
+}

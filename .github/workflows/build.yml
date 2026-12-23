@@ -1,0 +1,29 @@
+name: Build
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run check
+      - name: Package the playable build
+        run: |
+          cp tools/release/play.mjs tools/release/HOW-TO-PLAY.txt LICENSE dist/
+          cd dist && zip -qr ../midnight-snack.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: midnight-snack
+          path: midnight-snack.zip
+          compression-level: 0

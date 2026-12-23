@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#05080d">
+<meta name="description" content="You are one inch tall on a kitchen table at midnight. The spider is hungry. Light three candles before your match burns out.">
+<link rel="preload" href="%BASE_URL%data/level.json" as="fetch" crossorigin>
+<link rel="icon" href="data:,"><title>Midnight Snack</title>
+</head>
+<body data-screen="loading">
+<canvas id="world" aria-label="Midnight Snack game view"></canvas>
+<div id="shade"></div><div id="danger"></div>
+<div id="corner"><button id="sound" aria-label="Turn sound off" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4Z" fill="currentColor"/><path class="wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4"/><path class="cross" d="m16 9.5 5 5m0-5-5 5"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="3"/></svg></button></div>
+<main id="menu">
+  <h1><span id="titleA">Midnight</span><em id="titleB">Snack</em></h1>
+  <p id="story">You are one inch tall. The spider is hungry.
+Light three candles before your match burns out.</p>
+  <dl id="results"></dl>
+  <div id="go"><div id="wait" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><p><span>Everyone is going to bed</span><b id="percent">0%</b></p><div id="line"><i id="thread"></i></div></div><button id="play" disabled><span id="label">Strike a match</span></button></div>
+  <div id="keys"><p class="desk"><span><kbd>WASD</kbd> Walk</span><span><kbd>Mouse</kbd> Look</span><span><kbd>Shift</kbd> Run</span><span><kbd>Space</kbd> Roll</span></p><p class="touch">Left thumb walks, right thumb looks. Roll when it raises its front legs.</p></div>
+</main>
+<a id="maker" href="https://mergestorm.ai/?utm_source=midnight-snack&amp;utm_medium=game&amp;utm_campaign=built-by" target="_blank" rel="noopener"><span>Built by <b>Mergestorm</b></span></a>
+<section id="hud" inert>
+  <div id="lights" role="img" aria-label="Candles lit"><i></i><i></i><i></i></div>
+  <div id="hint" role="status"></div>
+  <div id="stick"><i></i></div><button id="roll" aria-label="Roll">Roll</button>
+</section>
+<script type="module" src="/src/main.js"></script>
+</body></html>

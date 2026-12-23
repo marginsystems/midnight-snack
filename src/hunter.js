@@ -1,0 +1,96 @@
+// The jumping spider from Spider Simulator, three times as large as life and hungry.
+// Its body, coat, legs and the way it clings to things are the same code: it still lives in a kitchen of its own size.
+// Only the way back into this one is scaled, and its time runs slower, as it does for large animals.
+import * as T from 'three'
+import {createSpider, RIDE} from './spider.js'
+import {createPlayer, START, TOP_SPEED} from './player.js'
+import {ACTORS} from './lens.js'
+
+const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
+export const BIG = 3
+const WALK = .2, TOP = {stalk: .085, dart: .3, chase: .15, flee: .42} // m/s, in the kitchen
+const RIDES = RIDE * .001 * BIG
+
+// The kitchen as the spider sees it: a third of the size.
+const shrunk = bvh => {
+  const p = new V(), ray = new T.Ray()
+  return {
+    closestPointToPoint(at, out) { bvh.closestPointToPoint(p.copy(at).multiplyScalar(BIG), out); out.point.divideScalar(BIG); out.distance /= BIG; return out },
+    raycastFirst(r, side) { ray.origin.copy(r.origin).multiplyScalar(BIG); ray.direction.copy(r.direction); const h = bvh.raycastFirst(ray, side); if (h) { h.point.divideScalar(BIG); h.distance /= BIG } return h }
+  }
+}
+
+export function createHunter(scene, bvh, fur, events) {
+  const rig = new T.Group(), spider = createSpider({density: fur}); rig.add(spider.root); scene.add(rig)
+  spider.root.traverse(o => o.layers.enable(ACTORS))
+  let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {}})
+  const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray()
+  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, ready: 0, crouch: 0, strike: false, eyes, forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false}
+  s.solid = spider.solid.map(({on, a, b, r}) => ({on, a, b, r: r * BIG}))
+  const state = (name, time) => { s.state = name; s.since = 0; s.next = time }
+  // How fast its own clock runs. Small animals live fast, so a large one would look like a toy at full speed.
+  const slow = () => body.mode === 'air' || body.mode === 'push' ? .2 : .62
+  function walk(to, speed, dt) {
+    way.subVectors(to, pos).setY(0); const far = way.length(), t = slow(); if (far < .006 && speed > 0) { input.set(0, 0); return far }
+    input.set(0, clamp(speed / BIG / WALK / t, 0, 1.6) * smoothstep(far, .002, .02)); s.yaw = Math.atan2(-way.x, -way.z); return far
+  }
+  const sees = (from, to) => { ray.origin.copy(from); ray.direction.subVectors(to, from); const d = ray.direction.length(); ray.direction.divideScalar(d); const h = bvh.raycastFirst(ray, T.DoubleSide); return !h || h.distance > d - .012 }
+  const inside = p => { p.x = clamp(p.x, -.79, .79); p.z = clamp(p.z, -.42, .42); p.y = 0; return p }
+  // A place at `far` from the hero, off to one side, in the dark. Never inside the light of a tea light.
+  function round(hero, far, turn, fires) {
+    let best = null, most = -9; const from = Math.atan2(pos.x - hero.pos.x, pos.z - hero.pos.z)
+    for (let i = -6; i <= 6; i++) { const w = from + turn * s.side + i * .5, p = inside(a.set(hero.pos.x + Math.sin(w) * far, 0, hero.pos.z + Math.cos(w) * far)); let good = -Math.abs(i) * .12 - Math.abs(p.distanceTo(hero.pos) - far) * 8; for (const f of fires) if (f.on && p.distanceTo(f.at) < f.reach + .03) good -= 5; if (good > most) { most = good; best = b.copy(p).clone() } }
+    return best
+  }
+  return Object.assign(s, {
+    reset(x, z, facing) {
+      START.at.set(x / BIG, RIDE * .001, z / BIG); START.facing.set(Math.sin(facing), 0, Math.cos(facing)); body.reset(); spider.whole(); pos.copy(body.pos).multiplyScalar(BIG); goal.copy(pos); s.lost = false; s.strike = false; s.hops = 0; s.anger = 0; onto = null; state('away', 1e9)
+      spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.plant(body.surface)
+    },
+    // Puts it on whatever is highest at x, z: a cake, a book. For the film.
+    place(x, z, facing, high = .5) {
+      ray.origin.set(x, high, z); ray.direction.set(0, -1, 0); const h = bvh.raycastFirst(ray, T.DoubleSide), y = h ? h.point.y : 0; s.reset(x, z, facing); body.pos.y = y / BIG + RIDE * .001; pos.copy(body.pos).multiplyScalar(BIG); for (let i = 0; i < 3; i++) body.update(1 / 240, input.set(0, 0), 0)
+      spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.plant(body.surface); state('pose', 1e9); return y
+    },
+    wake(in_ = .6) { state('lurk', in_) }, set(name, time) { state(name, time) },
+    flee(from) { if (s.state === 'pounce') return; goal.subVectors(pos, from).setY(0).normalize().multiplyScalar(.42).add(pos); inside(goal); body.calm(); state('flee', 1.5) },
+    // hero: whom it hunts. fires: tea lights with `on`, `at` and `reach`. bright: how well the match burns, 0 to 1.
+    update(dt, hero, fires, bright, hunting = true) {
+      s.since += dt; const far = Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z), kept = fires.find(f => f.on && hero.pos.distanceTo(f.at) < f.reach); input.set(0, 0); let aware = 1
+      s.pace = 1 + s.anger * .32 + (bright < .05 ? .5 : 0)
+      const turn = to => { c.subVectors(to, pos).addScaledVector(body.up, -a.subVectors(to, pos).dot(body.up)).normalize(); const off = body.forward.angleTo(c); if (off > .03) { if (off > 3) c.addScaledVector(b.crossVectors(body.up, body.forward), .3); body.forward.lerp(c, 1 - Math.exp(-dt * 9)).normalize() } return off }
+      if (s.state === 'lurk') { // sits in the dark and watches
+        turn(hero.pos); if (hunting && s.since > s.next && !kept) { s.side = Math.random() < .5 ? -1 : 1; const p = round(hero, lerp(.2, .15, Math.min(1, s.anger)), .5, fires); if (p) goal.copy(p); state('dart', .32 + Math.random() * .22) } else if (hunting && s.since > s.next + 1.1 && kept) { s.side = -s.side; const p = round(hero, .24, .7, fires); if (p) goal.copy(p); state('dart', .3) }
+      } else if (s.state === 'dart') { // a short, very fast run. Then it stands still again
+        const left = walk(goal, TOP.dart * s.pace, dt); if (s.since > s.next || left < .02) state('freeze', (.28 + Math.random() * .5) / s.pace)
+      } else if (s.state === 'freeze') {
+        turn(hero.pos); if (s.since > s.next) { if (kept) state('lurk', .7); else if (far < .21 + .04 * s.anger && far > .05 && sees(eyes, hero.chest)) { state('crouch', lerp(.92, .62, Math.min(1, s.anger)) / (bright < .05 ? 1.3 : 1)); events.crouch() } else { s.hops++; const p = round(hero, far > .3 ? .2 : .14, s.hops % 3 ? .25 : .8, fires); if (p) goal.copy(p); state('dart', .3 + Math.random() * .25) } }
+      } else if (s.state === 'crouch') { // front legs up: this is the moment to roll
+        const off = turn(hero.pos); aim.copy(hero.pos).addScaledVector(hero.vel, clamp(.12 + far * .55, 0, .3)); inside(aim)
+        if (s.since > s.next * .55 && body.mode === 'ground' && !body.charging) body.press(); if (body.charging) body.plan(input, 0, prey.copy(aim).divideScalar(BIG).setY(RIDE * .001))
+        if (kept && s.since > .3) { body.calm(); state('freeze', .6) } else if (s.since > s.next && body.charging && off < 1.2) {
+          s.strike = true; state('pounce', 1.4); onto = () => { onto = null; s.strike = false; pos.copy(body.pos).multiplyScalar(BIG); events.land(pos); state('rest', lerp(1.35, .8, Math.min(1, s.anger))) }; body.release() } else if (s.since > s.next + 1) { body.calm(); state('freeze', .3) }
+      } else if (s.state === 'pounce') { if (s.since > s.next) { body.calm(); s.strike = false; state('freeze', .4) }
+      } else if (s.state === 'rest') { aware = .3; if (s.since > .35) turn(hero.pos); if (s.since > s.next) { s.side = -s.side; s.anger = Math.min(1.4, s.anger + .12); const p = round(hero, .23, .9, fires); if (p) goal.copy(p); state('dart', .55) }
+      } else if (s.state === 'flee') { const left = walk(goal, TOP.flee, dt); if (s.since > s.next || left < .02) state('lurk', 1.6)
+      } else if (s.state === 'feast') { turn(hero.pos); if (far > .02) walk(hero.pos, .1, dt)
+      } else if (s.state === 'leave') { const left = walk(goal, TOP.flee, dt); if (left < .03) state('away', 1e9) }
+      else if (s.state === 'chase') walk(goal, s.rush, dt)
+      else if (s.state === 'pose' || s.state === 'still') { if (s.state === 'pose') turn(hero.pos) }
+      const t = slow(), own = dt * t; if (s.lost || pos.y < -.004 && body.mode === 'ground') { const p = round(hero, .3, 2, fires) || a.set(0, 0, 0); body.reset(); body.pos.set(p.x / BIG, RIDE * .001, p.z / BIG); s.lost = false; onto = null; state('lurk', 1) }
+      body.update(own, input, s.yaw || 0); pos.copy(body.pos).multiplyScalar(BIG); s.speed = body.vel.length() * BIG * t
+      const threat = s.state === 'crouch' || s.state === 'pose' ? 1 : 0; s.ready = damp(s.ready, threat * (body.charging || s.state === 'pose' || s.since < s.next * .6 ? 1 : .6), threat ? 8 : 6, dt); s.crouch = damp(s.crouch, Math.max(threat * .85, body.landing), 9, dt)
+      // It turns its head to where the hero is before it turns its body.
+      a.copy(hero.chest).divideScalar(BIG); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); spider.root.updateMatrixWorld(true); spider.root.worldToLocal(a); const side = clamp(Math.atan2(a.x, Math.abs(a.z)) * .6, -.24, .24) * aware
+      s.look = damp(s.look, side, 12, dt)
+      spider.update(own, {grounded: body.mode === 'ground' || body.mode === 'push', push: body.mode === 'push', flight: body.airTime / Math.max(.02, body.flight), velocity: body.vel, surface: body.foothold, open: body.open, wave: s.wave, near: body.near, climb: body.haul, ready: s.ready, crouch: clamp(s.crouch, 0, 1), lookYaw: s.look, lookPitch: 0})
+      rig.scale.setScalar(BIG); rig.updateMatrixWorld(true); eyes.set(0, 1.2, 9.4).applyMatrix4(spider.head.matrixWorld); s.forward.copy(body.forward)
+    },
+    // Is the hero under its fangs?
+    caught(hero) { return s.strike && body.mode === 'air' && eyes.distanceTo(hero.chest) < .021 || s.strike && pos.distanceTo(hero.chest) < .02 },
+    shade(set) {
+      set(a.set(0, .2, 3.6).applyMatrix4(spider.root.matrixWorld), .0043 * BIG); set(a.set(0, .2, -7.4).applyMatrix4(spider.root.matrixWorld), .0046 * BIG)
+      for (const l of spider.legs) set(a.copy(l.foot).setY(l.foot.y + .9).applyMatrix4(spider.root.matrixWorld), .00095 * BIG)
+    }
+  })
+}

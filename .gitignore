@@ -1,0 +1,10 @@
+node_modules
+dist
+assets-src
+.claude
+*.blend
+*.blend1
+media
+__pycache__
+.DS_Store
+.vite

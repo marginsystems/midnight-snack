@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2120" height="1440" viewBox="0 0 2120 1440">
+ <rect width="2120" height="1440" fill="#efe0bd"/>
+ <rect x="42" y="42" width="2036" height="1356" fill="#a3201a"/>
+ <rect x="70" y="70" width="1980" height="1300" fill="none" stroke="#efe0bd" stroke-width="10"/>
+ <rect x="92" y="92" width="1936" height="1256" fill="none" stroke="#efe0bd" stroke-width="4"/>
+ <circle cx="1060" cy="500" r="318" fill="#f3e2b8"/>
+ <circle cx="1060" cy="500" r="318" fill="none" stroke="#120d12" stroke-width="10"/>
+ <g fill="#d9c493"><circle cx="930" cy="380" r="46"/><circle cx="1200" cy="620" r="62"/><circle cx="1010" cy="690" r="30"/><circle cx="1230" cy="350" r="26"/></g>
+ <!-- spider -->
+ <g stroke="#120d12" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <path d="M985 470 L850 330 L760 470"/><path d="M970 505 L810 440 L720 610"/><path d="M970 540 L830 560 L770 730"/><path d="M985 575 L880 660 L850 800"/>
+  <path d="M1135 470 L1270 330 L1360 470"/><path d="M1150 505 L1310 440 L1400 610"/><path d="M1150 540 L1290 560 L1350 730"/><path d="M1135 575 L1240 660 L1270 800"/>
+ </g>
+ <ellipse cx="1060" cy="600" rx="112" ry="128" fill="#120d12"/>
+ <rect x="952" y="408" width="216" height="150" rx="66" fill="#120d12"/>
+ <circle cx="1014" cy="474" r="37" fill="#f3e2b8"/><circle cx="1106" cy="474" r="37" fill="#f3e2b8"/><circle cx="1014" cy="478" r="20" fill="#a3201a"/><circle cx="1106" cy="478" r="20" fill="#a3201a"/>
+ <circle cx="960" cy="452" r="15" fill="#f3e2b8"/><circle cx="1160" cy="452" r="15" fill="#f3e2b8"/>
+ <!-- stars -->
+ <g fill="#efe0bd"><path id="s" d="M300 300 l14 44 44 14 -44 14 -14 44 -14 -44 -44 -14 44 -14z"/><path d="M470 560 l9 29 29 9 -29 9 -9 29 -9 -29 -29 -9 29 -9z"/><path d="M250 700 l9 29 29 9 -29 9 -9 29 -9 -29 -29 -9 29 -9z"/><path d="M1820 300 l14 44 44 14 -44 14 -14 44 -14 -44 -44 -14 44 -14z"/><path d="M1640 560 l9 29 29 9 -29 9 -9 29 -9 -29 -29 -9 29 -9z"/><path d="M1870 700 l9 29 29 9 -29 9 -9 29 -9 -29 -29 -9 29 -9z"/></g>
+ <text x="1060" y="1046" text-anchor="middle" font-family="Rockwell, 'Bodoni 72', Georgia, serif" font-weight="700" font-size="212" fill="#efe0bd" letter-spacing="4" textLength="1760" lengthAdjust="spacingAndGlyphs">MIDNIGHT</text>
+ <text x="1060" y="1236" text-anchor="middle" font-family="Rockwell, 'Bodoni 72', Georgia, serif" font-weight="700" font-size="190" fill="#f0b64a" letter-spacing="30" textLength="1240" lengthAdjust="spacingAndGlyphs">SNACK</text>
+ <text x="1060" y="1318" text-anchor="middle" font-family="Georgia, serif" font-size="54" fill="#efe0bd" letter-spacing="12">SAFETY MATCHES · KEEP AWAY FROM SPIDERS</text>
+</svg>

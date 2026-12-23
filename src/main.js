@@ -1,0 +1,170 @@
+import './style.css'
+import * as T from 'three'
+import {HAZE, createLens} from './lens.js'
+import {loadLevel, loadWorld, sweep} from './world.js'
+import {createHero, loadHero} from './hero.js'
+import {createHunter} from './hunter.js'
+import {createFires, createFlame, createMatch, createPuffs, createSparks} from './fire.js'
+import {createCamera} from './camera.js'
+import {createAudio} from './audio.js'
+import {createInput} from './input.js'
+import {createGlints} from './glints.js'
+import {createSun} from './sun.js'
+import {createRoom} from './room.js'
+import {createMirror, mirror} from './mirror.js'
+import {createDust} from './effects.js'
+import {createLitter} from './crumbs.js'
+import {screen as hairScreen} from './hair.js'
+import {blockers, turn} from './light.js'
+import {$, hint, lights, swap} from './hud.js'
+import {LOOK, files} from './phone.js'
+import {MATCHES, REACH, SAFE, START, blank, points, rules} from './rules.js'
+import {createFilm} from './film.js'
+
+const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
+const query = new URLSearchParams(location.search), coarse = matchMedia('(pointer:coarse)').matches, FREE = query.has('film') || import.meta.env.DEV && query.has('test')
+const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .0035, 14), sky = createSun(), {sun: moon, close} = sky
+const game = Object.assign(blank(), {screen: 'loading'}), audio = createAudio()
+const store = {get() { try { return Number(localStorage.getItem('midnight-snack')) || this.v || 0 } catch { return this.v || 0 } }, set(v) { this.v = v; try { localStorage.setItem('midnight-snack', v) } catch {} }}
+let lens, world, level, hero, hunter, fires, flame, sparks, puffs, dust, cam, eyesight, room, spare = [], glints, film = null, clock = 0, dawn = 0, awake = false
+const input = new T.Vector2(), way = new V(), tmp = new V(), tmp2 = new V(), tip = new V()
+
+// ---------------------------------------------------------------- screens
+function screen(name) { game.screen = name; document.body.dataset.screen = name; $('#hud').inert = name !== 'play'; $('#menu').inert = name === 'play' }
+function menu(kind, a, b, text, label, results) {
+  screen(kind); hands.clear(); hint(''); document.exitPointerLock?.(); swap($('#titleA'), a); swap($('#titleB'), b); swap($('#story'), text); swap($('#label'), label)
+  const r = $('#results'); if (results) r.innerHTML = results.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); r.classList.toggle('on', !!results)
+}
+function set() {
+  Object.assign(game, blank()); fires.out(); sweep.value = -2; hero.reset(START.x, START.z, START.yaw); hunter.reset(-.13, -.36, .4); hunter.wake(2.6); hero.match.burn(1, true); flame.set(0)
+  for (const m of spare) m.taken = false; cam.yaw = START.yaw + Math.PI; cam.pitch = .15; cam.cut(); lights(0); lens.forget()
+}
+function begin() {
+  if (!awake || game.screen === 'play') return
+  if (game.screen === 'pause') { screen('play'); hands.lock(); return }
+  if (loud && !audio.on) audio.toggle()
+  set(); screen('play'); hands.lock(); strike(); hint(coarse ? 'Left thumb walks, right thumb looks' : 'WASD to walk, mouse to look', 3600)
+}
+function strike() { game.burning = 1; game.left = 1; flame.kick(24); audio.play('strike'); sparks.burst(hero.match.tip(tip), 26, .8); cam.kick = 3 }
+function pause() { if (game.screen === 'play' && !game.over) menu('pause', 'Hold', 'still', 'It only sees what moves.', 'Go on') }
+// The button says what will be heard. A browser stays silent until something is pressed, so the sound itself comes on with the first match.
+let loud = true; try { loud = localStorage.getItem('midnight-snack-sound') !== 'off' } catch {}
+function told() { const b = $('#sound'); b.setAttribute('aria-pressed', loud); b.setAttribute('aria-label', loud ? 'Turn sound off' : 'Turn sound on') }
+function sound() { loud = !loud; told(); if (audio.on !== loud) audio.toggle(); try { localStorage.setItem('midnight-snack-sound', loud ? 'on' : 'off') } catch {} }
+told()
+function roll() { if (game.screen !== 'play' || game.over) return; direct(); if (hero.roll(way)) { audio.play('roll'); for (let i = 0; i < 6; i++) puffs.puff(tmp.copy(hero.pos).setY(.0012), tmp2.set((Math.random() - .5) * .035, .003, (Math.random() - .5) * .035), .002, .008, .7, .2, 1) } }
+const hands = createInput({screen: () => game.screen, coarse, free: FREE, on: {begin, pause, sound, roll, look: (x, y, k) => cam?.turn(x, y, k)}})
+$('#sound').onclick = sound; $('#pause').onclick = pause; $('#play').onclick = begin
+if (window.OWA?.open) $('#maker').onclick = e => { e.preventDefault(); OWA.open($('#maker').href) }; else if (window.OWA) $('#maker').removeAttribute('href')
+
+// ---------------------------------------------------------------- the round
+const events = {
+  crouch() { audio.play('crouch'); if (game.taught < 2) hint(coarse ? 'It is about to jump. Roll!' : 'It is about to jump. Space to roll!', 1500); game.alarm = 1 },
+  leap() { audio.play('leap'); game.alarm = 1; if (game.screen === 'play') game.slow = .42 },
+  land(at) {
+    audio.play('land'); const d = at.distanceTo(hero.pos); cam.shake = Math.max(cam.shake, clamp(1.1 - d * 3.2, .15, 1)); for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28 + Math.random() * .3, r = .7 + Math.random() * .6; puffs.puff(tmp.set(at.x + Math.cos(a) * .018, .002, at.z + Math.sin(a) * .018), tmp2.set(Math.cos(a) * .06 * r, .009 * r, Math.sin(a) * .06 * r), .004, .02 * r, 1.1, .3, 1) }
+    if (game.screen === 'play' && !game.over && hero.safe > 0 && d < .06) { game.dodged++; game.taught++; audio.play('dodge'); game.slow = .5 }
+  }
+}
+// Where the player wants to go, in the kitchen: forward is away from the lens.
+function direct() { hands.way(input); const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw); return way.set(input.x * c - input.y * s, 0, -input.x * s - input.y * c) }
+function bitten() {
+  if (hero.safe > 0 || game.over) return
+  game.lives--; cam.shake = 1; sparks.burst(hero.tip, 30, 1.4)
+  if (game.lives > 0) { hero.hurt(hunter.pos); game.left = Math.max(.12, game.left - .3); audio.play('hurt'); hint('It got a taste. Once more and you are breakfast', 2600); hunter.strike = false }
+  else { hero.die(hunter.pos); game.over = 1e-6; game.burning = .4; audio.play('eaten'); hunter.strike = false; hunter.set('feast', 9); hint('') }
+}
+function finish() {
+  const won = game.won, time = game.time, best = store.get(), top = won && (!best || time < best); if (top) store.set(time)
+  if (won) window.OWA?.score?.(points(game), {unit: 'pts'})
+  const clockText = t => t.toFixed(1) + ' s'
+  menu('over', won ? 'Sweet' : 'Midnight', won ? 'dreams' : 'snack', won ? 'Every light in the kitchen is on. It went back under the fridge.' : game.lit ? 'You were crunchy. ' + ['', 'Two candles to go.', 'One candle to go.'][game.lit] : 'You were crunchy. Watch its front legs: when they go up, roll.', won ? 'Once more' : 'Strike another match', [[top ? 'Best time' : 'Time', clockText(time)], ...(best && !top ? [['Best', clockText(best)]] : []), ['Dodged', game.dodged], ['Candles', game.lit + ' of 3']])
+}
+const teaReach = () => fires.teas.map(t => (t.reach = SAFE, t))
+function play(dt, real) {
+  if (game.over) { game.over += real; if (game.won) return won(dt, real); if (game.over > 2.7) finish(); return }
+  const said = rules(game, dt, {fast: hands.sprint() && hero.speed > .09, rolling: hero.state === 'roll', near: fires.teas.some(t => t.on && t.at.distanceTo(hero.pos) < REACH * 1.5)})
+  if (said === 'low') hint('Your match is almost gone. Find another', 2600); if (said === 'out') { audio.play('out'); hint('In the dark it is not afraid. Find a match!', 3200); for (let i = 0; i < 6; i++) puffs.puff(hero.tip, tmp2.set((Math.random() - .5) * .004, .014 + i * .002, 0), .0012, .008, 1.8, .4) }
+  if (hero.state === 'move') for (const m of spare) if (!m.taken && Math.hypot(m.at.x - hero.pos.x, m.at.z - hero.pos.z) < .016 && game.left < .9) { m.taken = true; audio.play('pick'); strike() }
+  fires.teas.forEach((t, i) => {
+    if (t.on || !game.burning) return; const d = Math.hypot(t.at.x - hero.pos.x, t.at.z - hero.pos.z)
+    if (d < REACH && hero.state === 'move') { hero.reach(t.at); game.target = i } else if (hero.state === 'light' && game.target === i && hero.since > .4) { fires.light(i); game.lit++; lights(game.lit); game.left = 1; audio.play('light', game.lit); sparks.burst(tmp.copy(t.at).setY(t.at.y + .003), 46, 1.5); cam.shake = .22; cam.kick = -4; hunter.flee(t.at); hunter.anger += .3; if (game.lit === 1) hint('It stays out of candlelight. Two more', 3200); if (game.lit === 3) { game.won = true; game.over = 1e-6; hint(''); hunter.goal.set(.8, 0, -.42); hunter.set('leave', 9) } }
+  })
+  if (hunter.caught(hero)) bitten()
+}
+// The third candle: the string of lights over the table comes on, bulb by bulb, and the night is over.
+function won(dt, real) { const t = game.over - 1.1, was = Math.floor(sweep.value * 11); if (t > 0) { sweep.value = lerp(-1.25, 1.3, smoothstep(t, 0, 2.6)); fires.fairy = smoothstep(t, .1, 2.7); const now = Math.floor(sweep.value * 11); if (now !== was && Math.abs(sweep.value) < 1) audio.play('bulb', now + 20); if (!game.sung && t > 1.9) { game.sung = true; audio.play('won') } } if (game.over > 6.4) finish() }
+
+// ---------------------------------------------------------------- pictures
+const title = {from: new V(-.352, .0215, .196), to: new V(-.4085, .0225, .066)}, finale = {from: new V(), to: new V()}
+function look(real) {
+  if (film?.camera(real)) return
+  if (game.screen === 'menu') { const t = clock * .22; cam.shot(tmp.copy(title.from).add(tmp2.set(Math.sin(t) * .006, Math.sin(t * .7) * .0015, Math.cos(t * .8) * .004)), title.to, 42, .07, .16, 1, 0, clock); return }
+  if (game.won) { // up and back, until the whole table is in the picture
+    const t = smoothstep(game.over, .9, 7), k = 1 - (1 - t) ** 2, a = cam.yaw + .5 * k, far = lerp(.09, 1.02, k * k), up = lerp(.028, .42, k * k)
+    finale.to.lerpVectors(tmp.copy(hero.pos).setY(.02), tmp2.set(0, .1, -.05), k); finale.from.set(finale.to.x + Math.sin(a) * far, up, Math.min(.98, finale.to.z + Math.cos(a) * far)); cam.shot(finale.from, finale.to, 50, far * .6, far * 2 + .3, lerp(.9, .35, k), 0, clock); return
+  }
+  cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0})
+}
+// The edge of the picture glows on the side it will come from.
+function danger(real) {
+  game.alarm = Math.max(0, game.alarm - real * 1.4); const el = $('#danger').style, near = hunter.state === 'crouch' || hunter.state === 'pounce' ? 1 : 0; game.edge = damp(game.edge, near, near ? 9 : 5, real)
+  if (game.edge > .01) { tmp.copy(hunter.eyes).applyMatrix4(camera.matrixWorldInverse); const ahead = tmp.z < 0, x = tmp.x / Math.abs(tmp.z) / Math.tan(camera.fov * Math.PI / 360) / camera.aspect, out = !ahead || Math.abs(x) > .8 ? 1 : .25, a = ahead ? clamp(x, -1, 1) : Math.sign(tmp.x || 1); el.setProperty('--x', a * 58 + 50 + '%'); el.setProperty('--y', ahead ? '55%' : '96%'); el.setProperty('--o', (game.edge * out * .9).toFixed(3)) } else el.setProperty('--o', '0')
+}
+function shade() { const b = blockers.value; let i = 0; const set = (p, r) => { if (i < b.length) b[i++].set(p.x, p.y, p.z, r) }; hero.shade(set); hunter.shade(set); while (i < b.length) b[i++].set(0, -9, 0, 0) }
+
+// ---------------------------------------------------------------- loop
+let steps = 0, legs = 0, iris = 1
+function tick(real) {
+  if (game.screen === 'pause') { audio.update(real, {quiet: true}); draw(real); return }
+  film?.step(real); game.slow = damp(game.slow, 1, 2.6, real); const dt = real * game.slow * (game.over && !game.won ? .45 : 1); clock += dt; const playing = game.screen === 'play'
+  if (playing && !game.over) direct(); else if (!film?.drives) way.set(0, 0, 0); if (film?.drives) film.way(way)
+  hero.update(dt, way, film?.drives ? film.fast : playing && hands.sprint())
+  hunter.update(dt, hero, teaReach(), game.burning ? game.left : 0, playing && !game.over && !film?.holds)
+  if (playing) play(dt, real)
+  hero.match.burn(game.left, game.burning > 0); flame.at.copy(hero.match.tip(tip)); flame.update(dt, clock, game.burning * lerp(.62, 1, smoothstep(game.left, 0, .3)) * (hero.state === 'roll' ? .55 : 1) * (hands.sprint() && playing ? .8 : 1), camera)
+  fires.match.position.copy(tip); fires.match.position.y += .0036; look(real); fires.update(dt, clock, hero.pos, camera, flame.power)
+  // An eye opens up in the dark and closes in the light.
+  let light = .28 * flame.power + fires.fairy * .55; for (const t of fires.teas) light += t.level * .4 / (1 + (t.at.distanceTo(hero.pos) / .12) ** 2); iris = damp(iris, lerp(1.32, .8, smoothstep(light, .05, 1.1)), 1.8, real)
+  if (hero.state === 'move' && hero.speed > .012 && (steps += hero.speed * dt) > .024) { steps = 0; audio.play('step', clamp(hero.speed / .1, .4, 1)) }
+  if (hunter.speed > .02 && (legs += dt) > .045) { legs = 0; audio.play('leg', clamp(.09 / hunter.pos.distanceTo(hero.pos), .1, 1)) }
+  for (const m of spare) m.update(dt, clock, camera); glints.update(clock, hunter, camera, fires, flame.power); sparks.update(dt, lens.size()[1]); if (Math.random() < dt * 5 * flame.power) sparks.burst(tip, 1, .5)
+  puffs.uniforms.match.value.copy(fires.match.position); puffs.uniforms.glow.value = fires.match.intensity; puffs.update(dt); shade(); danger(real)
+  audio.update(real, {threat: film ? film.threat : playing && !game.over ? clamp((.34 - hunter.pos.distanceTo(hero.pos)) * 3 + game.alarm * .6 + (game.burning ? 0 : .3), 0, 1) : 0, fire: flame.power * .6 + fires.teas.reduce((s, t) => s + t.level / (1 + t.at.distanceTo(hero.pos) * 14), 0) * .4, won: game.won})
+  tmp.copy(playing || film ? hero.pos : title.to).setY(.01); if (hunter.pos.distanceTo(hero.pos) < .2) tmp.lerp(tmp2.copy(hunter.pos).setY(.01), .3); sky.follow(tmp, .14)
+  dust.time.value = clock; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
+  tmp.subVectors(camera.position, hunter.eyes); eyesight.update(tmp.length() < .3 && tmp.normalize().dot(hunter.forward) > 0); draw(real)
+}
+const EXPOSURE = Number(query.get('ev')) || 2.1
+function draw(real) {
+  dawn = Math.min(1, dawn + real / 1.6); close.shadow.radius = (turn.value + 1) % 32; const lost = game.over && !game.won ? smoothstep(game.over, .4, 2.6) : 0
+  lens.render({time: clock, near: cam.near, far: cam.back, aperture: cam.open, fade: Math.max(1 - smoothstep(dawn, 0, 1), film?.fade || 0), exposure: EXPOSURE * iris * (1 - .45 * lost), grey: lost * .55, cold: 1 - .8 * fires.fairy, mist: 1 - .8 * fires.fairy, cast: [{root: hero.rig, solid: hero.solid, wide: .036, up: .02}, {root: hunter.spider.root, solid: hunter.solid, wide: .075}]})
+}
+let last = 0, faults = 0, lost = false
+function loop(now) {
+  requestAnimationFrame(loop); const ms = now - last; last = now; if (!awake || lost || window.__manual || faults > 30) return
+  try { tick(Math.min(.05, ms / 1000)); faults = 0; if (ms < 200) lens.adapt(ms) } catch (e) { console.error(e); if (++faults > 30) stuck('Something went wrong in the kitchen.') }
+}
+function stuck(why) { awake = false; menu('over', 'Lights', 'out', why, 'Load again'); $('#go').classList.add('ready'); $('#play').disabled = false; $('#play').onclick = () => location.reload() }
+
+// ---------------------------------------------------------------- start
+async function start() {
+  const canvas = $('#world'), jobs = {bytes: 0, hero: 0, pictures: 0, shaders: 0}, told = {value: 0}, tell = () => { const k = Math.round((jobs.bytes * .55 + jobs.hero * .05 + jobs.pictures * .25 + jobs.shaders * .15) * 100); if (k > told.value) { told.value = k; $('#percent').textContent = k + '%'; $('#thread').style.transform = `scaleX(${k / 100})`; $('#wait').setAttribute('aria-valuenow', k) } }
+  const frame = () => new Promise(r => requestAnimationFrame(r)); level = await loadLevel(); fires = createFires(scene, level)
+  lens = createLens(canvas, scene, camera, moon, fires.match, fires.taper); const {renderer} = lens, total = files(LOOK).reduce((s, f) => s + __SIZES__[f], 0)
+  canvas.addEventListener('webglcontextlost', () => { lost = true }); canvas.addEventListener('webglcontextrestored', async () => { try { await world.send?.(); lost = false; lens.forget(); eyesight?.forget(); room?.picture() } catch (e) { console.error(e); stuck('The graphics card stopped.') } })
+  sky.rise(tmp.set(...level.moon).normalize(), level.moonEnergy, LOOK); scene.add(...sky.lights)
+  const coming = loadWorld(level, renderer, n => { jobs.bytes = Math.min(1, n / total); tell() }, () => {}), kit = loadHero(); kit.then(() => { jobs.hero = 1; tell() }, () => {})
+  world = await coming.shape; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
+  hero = createHero(scene, world.bvh, await kit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); await frame()
+  flame = createFlame(scene, .0092, .0054); sparks = createSparks(scene); puffs = createPuffs(scene); dust = createDust(scene); glints = createGlints(scene, level); cam = createCamera(camera, world.bvh); eyesight = createMirror(renderer, scene, hunter.spider, moon)
+  spare = MATCHES.map(([x, z, a], i) => { const m = createMatch(scene), at = new V(x, .0009, z); m.burn(1, false); m.mesh.castShadow = true; m.at = at.clone(); let gone = 0; return Object.assign(m, {taken: false, update(dt) { gone = damp(gone, m.taken ? 1 : 0, 14, dt); m.mesh.visible = gone < .98; m.mesh.position.copy(at); m.mesh.position.y += gone * .02; m.mesh.scale.setScalar(1 - gone); m.mesh.rotation.set(Math.PI / 2, 0, a) }}) })
+  scene.add(world.scene); createLitter(scene, world.bvh); await looks; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); set(); screen('menu')
+  const still = new Set([world.scene, ...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]); room = createRoom(renderer, scene, moon, undefined, still); scene.environmentIntensity = 1; eyesight.forget()
+  if (query.has('film')) film = createFilm({T, game, hero, hunter, fires, flame, cam, camera, sparks, puffs, audio, sweep, set, strike, screen, lens})
+  else game.burning = 1; flame.set(1); jobs.shaders = 1; tell(); $('#play').disabled = false; $('#go').classList.add('ready'); awake = true
+  if (FREE) Object.assign(window, {T, HAZE, scene, camera, game, hero, hunter, fires, flame, cam, lens, world, sky, moon, close, film, tick, draw, begin, set, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, clockAt: v => { clock = v }, ready: true})
+  const rest = ms => new Promise(r => setTimeout(r, ms)); rest(1200).then(() => world.sharpen(async () => { await rest(FREE ? 0 : 60); await frame() })).then(() => { window.sharp = true }).catch(e => console.info('It stays a little softer:', e.message))
+}
+requestAnimationFrame(t => { last = t; loop(t) })
+start().catch(e => { console.error(e); stuck('The kitchen did not arrive. This game needs WebGL 2 and a working connection.') })

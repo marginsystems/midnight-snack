@@ -1,0 +1,14 @@
+{
+ "title": "Midnight Snack",
+ "summary": "You are one inch tall on a kitchen table at midnight, and a giant jumping spider is hungry. Light three candles before your match burns out.",
+ "description": "It is midnight in the kitchen and you are an inch tall. You have one lit match, a red cape and a problem: the jumping spider that lives on this table hunts whatever moves in the dark. Cross the table between apples, teacups and a carrot cake, light three candles, and pick up spare matches before yours burns down. Candlelight keeps the spider away. When its front legs go up it is about to pounce: roll. Two bites and you are breakfast. A round takes about a minute. Baked light, live flames and shadows, fur, mist and every sound are open source.",
+ "developer": "Margin Systems",
+ "developer_url": "https://github.com/marginsystems",
+ "engine": "three-js",
+ "genre": "arcade",
+ "license": "mit",
+ "source_url": "https://github.com/marginsystems/midnight-snack",
+ "license_url": "https://github.com/marginsystems/midnight-snack/blob/main/LICENSE",
+ "controls": "WASD or arrows to walk, mouse to look, Shift to run, Space to roll, Escape to pause, Enter to start, M for sound. On touchscreens the left thumb walks (push further to run), the right thumb looks, and Roll rolls.",
+ "cover": "cover.jpg"
+}
