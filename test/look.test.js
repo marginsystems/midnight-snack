@@ -11,7 +11,7 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createCamera} from '../src/camera.js'
 import {createCape} from '../src/cape.js'
-import {createEnding, round} from '../src/ending.js'
+import {createEnding} from '../src/ending.js'
 import {createPuffs, createSparks} from '../src/fire.js'
 import {furMesh, grow} from '../src/hair.js'
 import {bump} from '../src/hero.js'
@@ -20,6 +20,7 @@ import {LAMPS} from '../src/lamps.js'
 import {SHARP, kind} from '../src/light.js'
 import {FINE} from '../src/phone.js'
 import {CORDS, HIGH, LONG, TITLES} from '../src/spines.js'
+import {createWays} from '../src/ways.js'
 
 const SIZE = .0254 / 1.8, {lerp} = T.MathUtils
 // Somebody to hang a cape on, who faces +z. Joints in metres, before they are made small.
@@ -96,6 +97,32 @@ test('looking back shows the face, and turning round from there does not move th
   run(60, false); assert.ok(lens.position.z > .13, 'it is behind them'); assert.equal(cam.about(), false); run(60, true); assert.ok(lens.position.z < .06, 'it is in front of them'); assert.equal(cam.yaw, 0)
   const was = lens.position.clone(); assert.equal(cam.about(), true); run(1, false); assert.ok(lens.position.distanceTo(was) < .004, (lens.position.distanceTo(was) * 1000).toFixed(1) + ' mm')
 })
+// How far is this flame from the line between the lens and somebody? Under a centimetre they are lost in its glare.
+const beside = (lens, who, {x, y, z}) => { const flame = new T.Vector3(x, y + .002, z); /* the middle of the flame, as in ending.js */ return new T.Line3(lens.position, who).closestPointToPoint(flame, true, new T.Vector3()).distanceTo(flame) }
+test('whoever looks back while they light a candle stands beside its flame, not behind it', () => {
+  const at = new T.Vector3(.1, .0245, -.05); let hidden = 0
+  for (const candles of [[], [{at}]]) for (const turn of [0, .9, 2, -1.4]) for (const off of [-.5, 0, .5, 1]) for (const side of [1, -1]) {
+    const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = someone(at.x + Math.sin(turn) * .2, at.z + Math.cos(turn) * .2), foe = new T.Vector3(at.x + Math.sin(turn) * .4, .016, at.z + Math.cos(turn) * .4), was = new T.Vector3(), name = `${turn}, ${off}, ${side}`; let t = 0, burns = 0; cam.yaw = turn + off
+    while (burns < 30) { // half a second of its light
+      const walks = Math.hypot(hero.pos.x - at.x, hero.pos.z - at.z) > .034; hero.vel.set(-Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(walks ? .13 : 0); hero.pos.addScaledVector(hero.vel, 1 / 60); hero.chest.copy(hero.pos).setY(.018); if (!walks) burns++; cam.idle = 0; was.copy(lens.position)
+      cam.follow(1 / 60, t, hero, {back: t > .2, beast: foe, face: foe, candles, sideOf: () => side}); t += 1 / 60; if (cam.rear > .97 && candles.length) assert.ok(lens.position.distanceTo(was) < .0045, `${name}: ${(lens.position.distanceTo(was) * 1000).toFixed(1)} mm from one picture to the next`)
+    }
+    const gap = beside(lens, hero.chest, at); if (!candles.length) hidden += gap < .012; else assert.ok(gap > .015, `${name}: ${(gap * 1000).toFixed(0)} mm`)
+    was.copy(lens.position); assert.equal(cam.about(), true); cam.follow(1 / 60, t, hero, {candles}); assert.ok(lens.position.distanceTo(was) < .004, `${name}: turning round from there moves it by ${(lens.position.distanceTo(was) * 1000).toFixed(1)} mm`)
+  }
+  assert.ok(hidden > 4, 'without that they would be')
+})
+test('whoever walks round a candle while they look back does not throw the lens about', () => {
+  const at = new T.Vector3(.1, .0245, -.05)
+  for (const way of [1, -1]) for (const side of [1, -1]) for (const far of [.06, .09]) {
+    const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = someone(at.x, at.z + far), old = [new T.Vector3(), new T.Vector3()]; let most = 0
+    for (let k = 0; k < 420; k++) {
+      const w = way * Math.max(0, k - 60) / 60 * 1.1; hero.vel.set(Math.cos(w), 0, -Math.sin(w)).multiplyScalar(k > 60 ? way * 1.1 * far : 0); hero.pos.set(at.x + Math.sin(w) * far, 0, at.z + Math.cos(w) * far); hero.chest.copy(hero.pos).setY(.018); cam.idle = 0
+      cam.follow(1 / 60, k / 60, hero, {back: true, candles: [{at}], sideOf: () => side}); if (k > 64) most = Math.max(most, lens.position.clone().add(old[1]).addScaledVector(old[0], -2).length()); old[1].copy(old[0]); old[0].copy(lens.position)
+    }
+    assert.ok(most < .0012, `${way}, ${side}, ${far}: ${(most * 1000).toFixed(1)} mm from one picture to the next`)
+  }
+})
 test('turning round does not make the picture jump, with a spider in it and from any height', () => {
   for (const [x, up] of [[.05, 0], [-.05, 0], [.03, 160], [.06, -60]]) {
     const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = someone(0, .1), face = new T.Vector3(x, .02, .21), at = new T.Vector3(), was = new T.Vector3(), now = new T.Vector3(), step = () => { cam.idle = 0; at.copy(lens.position); lens.getWorldDirection(was); cam.follow(1 / 60, 0, hero, {back, face, beast: face}); return [lens.position.distanceTo(at) * 1000, was.angleTo(lens.getWorldDirection(now)) * 57.3] }; let back = false
@@ -112,12 +139,44 @@ test('at the end the lens comes to rest low over the table, goes through nothing
     for (let k = 0; k < 400; k++) { end.step(k / 60, 0, null); fastest = Math.max(fastest, lens.position.distanceTo(was)); assert.ok(!hits(was, lens.position), `${at}: through something after ${(k / 60).toFixed(1)} s`); was.copy(lens.position) }
     lens.updateMatrixWorld(); assert.ok(was.y < .16, at + ': it is low'); assert.ok(fastest < .014, `${at}: ${(fastest * 60).toFixed(2)} m/s`); assert.ok(seat.distanceTo(hero.pos) > .07, at + ': the spider does not sit on anybody')
     for (const [who, p] of [['hero', hero.chest], ['flame', flames[i]], ['spider', seat.clone().setY(.018)]]) { const {x, y} = p.clone().project(lens); assert.ok(Math.abs(x) < .92 && Math.abs(y) < .92, `${at}: ${who} at ${x.toFixed(2)}, ${y.toFixed(2)}`); assert.ok(!hits(lens.position, p), `${at}: something hides the ${who}`) }
+    assert.ok(beside(lens, hero.chest, flames[i]) > .011, `${at}: the hero stands behind the flame`)
     if (door) { assert.ok(end.unseen(door), at + ': nobody sees where it comes from'); assert.ok(!hits(door.clone().setY(.016), seat.clone().setY(.016)), at + ': and its way is free') }
   }
   assert.ok(tried > 22, `only ${tried} of 36 places had room for a lens`)
 })
-test('round a flame there are two ways, and it takes the one where nobody stands', () => {
-  for (const [a, b, c] of [[0, 2, 1], [0, 2, 4], [3, -3, 0], [-1, 1, 3], [5, .5, 2]]) { const way = round(a, b, c), passes = x => { for (let k = 0; k <= 1; k += .01) if (Math.cos(a + way * k - x) > .9999) return true; return false }; assert.ok(Math.cos(a + way - b) > .9999, 'it arrives'); assert.ok(!passes(c), `from ${a} to ${b} past ${c}`) }
+test('the lens leaves the glare of a flame and does not go through it again', () => {
+  const flame = new T.Vector3(.05, .0245, .05)
+  for (let turn = 0; turn < 8; turn++) {
+    const w = turn * Math.PI / 4, hero = someone(flame.x + Math.sin(w) * .032, flame.z + Math.cos(w) * .032), lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), bvh = table([]), cam = createCamera(lens, bvh), end = createEnding(lens, bvh, cam, [flame]); let lost = 0, times = 0, was = false
+    lens.position.set(flame.x - Math.sin(w) * .034, .0253, flame.z - Math.cos(w) * .034); lens.lookAt(hero.chest); lens.updateMatrixWorld(); end.begin(hero, 0, new T.Vector3(.3, .016, .1))
+    for (let k = 0; k < 330; k++) { end.step(k / 60, 0, null); const is = beside(lens, hero.chest, flame) < .009; lost += is; times += is && !was; was = is }
+    assert.equal(times, 1, `${turn}: ${times} times behind the flame`); assert.ok(lost < 75, `${turn}: behind it for ${(lost / 60).toFixed(1)} s`)
+  }
+})
+test('where there is no room at the flame the spider stays where it is', () => {
+  const flame = new T.Vector3(0, .0245, 0), hero = someone(0, .032), lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), bvh = table([[.06, .05, 0, .02, .1, .2], [-.06, .05, 0, .02, .1, .2], [0, .05, -.06, .1, .1, .02], [0, .05, .07, .1, .1, .02]]), cam = createCamera(lens, bvh), spider = new T.Vector3(.2, .016, .1)
+  for (let k = 0; k < 40; k++) cam.follow(1 / 60, 0, hero); const {seat, path} = createEnding(lens, bvh, cam, [flame]).begin(hero, 0, spider), was = seat.clone(); spider.set(-.3, .016, .3); assert.ok(seat.equals(was), 'it does not move with it'); assert.ok(path(spider).at(-1).distanceTo(was) < 1e-6)
+})
+test('a spider that runs through under the lens does not kick it', () => {
+  const flame = new T.Vector3(.05, .0245, .05), film = (turn, spider) => {
+    const hero = someone(flame.x + Math.sin(turn) * .032, flame.z + Math.cos(turn) * .032), lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), bvh = table([]), cam = createCamera(lens, bvh), end = createEnding(lens, bvh, cam, [flame]), places = []; cam.yaw = turn; for (let k = 0; k < 40; k++) cam.follow(1 / 60, 0, hero)
+    end.begin(hero, 0, new T.Vector3(.3, .016, .1)); for (let k = 0; k < 330; k++) { end.step(k / 60, 0, spider?.(k)); places.push(lens.position.clone()) } return places
+  }
+  for (let turn = 0; turn < 6; turn++) for (const when of [70, 130, 200]) {
+    const free = film(turn, null), under = free[when].clone().setY(.016), spider = k => under.clone().add(new T.Vector3(Math.sin(turn * 2), 0, Math.cos(turn * 2)).multiplyScalar(.3 * (k - when) / 60)), kicked = film(turn, spider); let most = 0, least = 1
+    for (let k = 2; k < 330; k++) { most = Math.max(most, kicked[k].clone().add(kicked[k - 2]).addScaledVector(kicked[k - 1], -2).length()); least = Math.min(least, kicked[k].distanceTo(spider(k))) }
+    assert.ok(most < .0009, `${turn}, ${when}: ${(most * 1000).toFixed(1)} mm from one picture to the next`); assert.ok(least > .035, `${turn}, ${when}: ${(least * 1000).toFixed(0)} mm from the spider`)
+  }
+})
+test('the spider goes round things to its place at the flame, and not over anybody', () => {
+  const flame = new T.Vector3(0, .0245, 0), seat = new T.Vector3(.047, 0, -.047), lens = new T.Vector3(-.055, .025, .011), bvh = table([[0, .012, 0, .038, .024, .038], [.11, .011, -.03, .04, .022, .04], [-.02, .04, -.15, .26, .08, .1], [.42, .02, .05, .04, .04, .16]]), ways = createWays(bvh, [flame])
+  for (const [x, z] of [[.15, .2], [-.2, .1], [.28, -.1], [.02, .28], [.56, .05]]) {
+    const hero = {...someone(.007, .032), safe: 0}, spider = createHunter(new T.Scene(), bvh, .02, {leap() {}, land() {}, crouch() {}, hunt() {}}), at = `from ${x}, ${z}`; let high = 0, near = 1, hot = 1
+    spider.place(x, z, 0); spider.set('freeze', 9); spider.settle(seat, flame, null, null, p => ways(0, p, hero.pos, lens).to(seat))
+    for (let i = 0; i < 420 && spider.state !== 'warm'; i++) { spider.update(1 / 60, hero, [], 1); high = Math.max(high, spider.pos.y); near = Math.min(near, Math.hypot(spider.pos.x - hero.pos.x, spider.pos.z - hero.pos.z)); hot = Math.min(hot, Math.hypot(spider.pos.x, spider.pos.z)) }
+    assert.equal(spider.state, 'warm', at); assert.ok(high < .024, `${at}: it climbs ${(high * 1000).toFixed(0)} mm high`); assert.ok(near > .045, `${at}: ${(near * 1000).toFixed(0)} mm from the hero`); assert.ok(hot > .04, `${at}: ${(hot * 1000).toFixed(0)} mm from the flame`)
+    const {long, to} = ways(0, {x, z}, hero.pos, lens); assert.ok(long(seat) < 2.2 * Math.hypot(x - seat.x, z - seat.z), at + ': no long way round'); assert.ok(to(seat).at(-1).distanceTo(seat) < 1e-6)
+  }
 })
 test('the lens goes round until the face of the spider is not behind the hero any more', () => {
   const look = (off, turn, face) => {
@@ -172,7 +231,7 @@ test('what lies side by side on the pages of a book does so in the light maps to
   }
 })
 test('whoever lights the last candle under a leaping spider is not landed on, and it sits down at the flame', () => {
-  const flame = new T.Vector3(0, .0245, -.056), seat = new T.Vector3(.02, 0, -.119)
+  const flame = new T.Vector3(0, .0245, -.056), seat = new T.Vector3(.02, 0, -.119), ways = createWays(table([]), [flame])
   const leaping = from => {
     const hero = {...someone(0, 0), safe: 0}, spider = createHunter(new T.Scene(), table([]), .02, {leap() {}, land() {}, crouch() {}, hunt() {}}), step = () => { spider.update(1 / 60, hero, [], 1); return Math.hypot(spider.pos.x, spider.pos.z) }
     spider.reset(Math.sin(from) * .15, Math.cos(from) * .15, from + Math.PI); spider.set('crouch', .4); for (let i = 0; i < 120 && spider.state !== 'pounce'; i++) step(); assert.equal(spider.state, 'pounce', 'it leaps'); return {hero, spider, step}
@@ -181,7 +240,7 @@ test('whoever lights the last candle under a leaping spider is not landed on, an
     let bite = 0; const {hero, spider, step} = leaping(from); while (!spider.caught(hero) && bite < 60) { step(); bite++ } assert.ok(bite > 10 && bite < 60, 'it would have bitten')
     for (const early of [1, 3, 6, 10, 15, bite]) {
       const {hero, spider, step} = leaping(from), at = `from ${from}, ${early} pictures before the bite`, look = new T.Vector3(); let near = 1, turned = 0, was = 1; for (let i = 0; i < bite - early; i++) was = step()
-      look.copy(spider.forward).setY(0); spider.settle(seat, flame); for (let i = 0; i < 480 && spider.state !== 'warm'; i++) { near = Math.min(near, step()); if (spider.body.mode === 'air') turned = Math.max(turned, look.angleTo(spider.forward.clone().setY(0))) }
+      look.copy(spider.forward).setY(0); spider.settle(seat, flame, null, null, p => ways(0, p, hero.pos, new T.Vector3(0, .025, .1)).to(seat)); for (let i = 0; i < 480 && spider.state !== 'warm'; i++) { near = Math.min(near, step()); if (spider.body.mode === 'air') turned = Math.max(turned, look.angleTo(spider.forward.clone().setY(0))) }
       assert.ok(near > Math.min(.04, was - .003), `${at}: ${(near * 1000).toFixed(0)} mm, it was at ${(was * 1000).toFixed(0)}`); assert.ok(turned < .5, `${at}: it turns round in the air`); assert.equal(spider.state, 'warm', at); for (let i = 0; i < 300; i++) step(); assert.ok(Math.hypot(spider.pos.x - seat.x, spider.pos.z - seat.z) < .025, at + ': it stays there')
     }
   }

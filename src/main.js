@@ -99,7 +99,7 @@ function play(dt, real) {
   if (hero.state === 'move') for (const m of spare) if (!m.taken && Math.hypot(m.at.x - hero.pos.x, m.at.z - hero.pos.z) < .016 && game.left < .9) { m.taken = true; audio.play('pick'); strike() }
   fires.teas.forEach((t, i) => {
     if (t.on || !game.burning) return; const d = Math.hypot(t.at.x - hero.pos.x, t.at.z - hero.pos.z)
-    if (d < REACH && hero.state === 'move') { hero.reach(t.at); game.target = i } else if (hero.state === 'light' && game.target === i && hero.since > .4) { fires.light(i); game.lit++; lights(game.lit); game.left = 1; audio.play('light', game.lit); sparks.burst(tmp.copy(t.at).setY(t.at.y + .003), 46, 1.5); cam.shake = .22; cam.kick = -4; hunter.flee(t.at); hunter.anger += .3; if (game.lit === 1) hint('It stays out of candlelight. Two more', 3200); if (game.lit === 3) { game.won = true; game.over = 1e-6; hint(''); const {seat, door} = ending.begin(hero, i, hunter.pos); hunter.settle(seat, t.at, door, ending.unseen) } }
+    if (d < REACH && hero.state === 'move') { hero.reach(t.at); game.target = i } else if (hero.state === 'light' && game.target === i && hero.since > .4) { fires.light(i); game.lit++; lights(game.lit); game.left = 1; audio.play('light', game.lit); sparks.burst(tmp.copy(t.at).setY(t.at.y + .003), 46, 1.5); cam.shake = .22; cam.kick = -4; hunter.flee(t.at); hunter.anger += .3; if (game.lit === 1) hint('It stays out of candlelight. Two more', 3200); if (game.lit === 3) { game.won = true; game.over = 1e-6; hint(''); const {seat, door, path} = ending.begin(hero, i, hunter.pos); hunter.settle(seat, t.at, door, ending.unseen, path) } }
   })
   if (!game.won && hunter.caught(hero)) bitten()
 }
@@ -115,7 +115,7 @@ function look(real) {
   if (game.screen === 'menu') { const t = clock * .22, wide = smoothstep(camera.aspect, .55, 1.2), [x, y, z, X, Y, Z, fov] = title.wide.map((v, i) => lerp(title.tall[i], v, wide)); cam.shot(tmp.set(x + Math.sin(t) * .006, y + Math.sin(t * .7) * .0015, z + Math.cos(t * .8) * .004), tmp2.set(X, Y, Z), fov, .07, .2, 1, 0, clock); return }
   if (game.won) { if (game.screen === 'over') game.over += real; ending.step(game.over, clock, hunter.state === 'away' ? null : hunter.pos); opened(1 - smoothstep(game.over, .5, 1.5)); return }
   const back = game.screen === 'play' && !game.over && hands.back(cam.about); if (back && !peeked) { peeked = true; if (hunter.state === 'hunt') hint('') }
-  cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0, beast: hunter.state === 'away' ? null : hunter.pos, face: hunter.state === 'away' ? null : hunter.face, back})
+  cam.follow(real, clock, hero, {threat: hunter.state === 'crouch' || hunter.state === 'pounce' ? hunter.pos : null, tight: game.over && !game.won ? smoothstep(game.over, 0, .6) : 0, beast: hunter.state === 'away' ? null : hunter.pos, face: hunter.state === 'away' ? null : hunter.face, back, candles: fires.teas, sideOf: ending.side})
   opened(1)
 }
 // Whatever stands between the lens and the hero opens, as far as the camera could not get out of its way.

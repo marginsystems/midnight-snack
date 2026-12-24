@@ -5,7 +5,6 @@ import * as T from 'three'
 import {createSpider, RIDE} from './spider.js'
 import {createPlayer, START, TOP_SPEED} from './player.js'
 import {ACTORS} from './lens.js'
-import {round as about} from './ending.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
 export const BIG = 3
@@ -26,9 +25,10 @@ const shrunk = bvh => {
 export function createHunter(scene, bvh, fur, events) {
   const rig = new T.Group(), spider = createSpider({density: fur}); rig.add(spider.root); scene.add(rig)
   spider.root.traverse(o => o.layers.enable(ACTORS))
-  let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {}})
+  let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {},
+    hot: p => s.state === 'come' && Math.hypot(p.x * BIG - s.fire.x, p.z * BIG - s.fire.z) < .045}) // a candle that burns is nothing to climb on
   const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray()
-  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, daze: 0, strike: false, eyes, face: new V(), forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false, fire: new V(), left: 9, stuck: 0, over: new V(), night: 0, came: 0, door: null, unseen: null}
+  const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, daze: 0, strike: false, eyes, face: new V(), forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false, fire: new V(), left: 9, stuck: 0, over: new V(), night: 0, came: 0, door: null, unseen: null, path: null, way: null}
   // The two halves of its body, for whoever walks into it.
   s.bulk = [[3.6, .0043], [-7.4, .0046]].map(([z, r]) => ({at: new V(0, 0, -9), z, r: r * BIG}))
   s.solid = spider.solid.map(({on, a, b, r}) => ({on, a, b, r: r * BIG}))
@@ -50,6 +50,8 @@ export function createHunter(scene, bvh, fur, events) {
   }
   // How close to q does it come on its way to p?
   const past = (p, q) => { way.subVectors(p, pos).setY(0); const l = way.lengthSq() || 1, t = clamp(((q.x - pos.x) * way.x + (q.z - pos.z) * way.z) / l, 0, 1); return Math.hypot(pos.x + way.x * t - q.x, pos.z + way.z * t - q.z) }
+  // Where would a leap at p really take it? Off a slope it pushes itself away first and goes another way than it looks. Never across a flame, or over anybody's head.
+  const clear = (p, hero) => { body.plan(input, 0, prey.copy(p).divideScalar(BIG).setY(RIDE * .001)); b.copy(body.aim).multiplyScalar(BIG); return past(b, s.fire) > .03 && past(b, hero.pos) > .035 }
   // A place at `far` from the hero, off to one side, in the dark. Never inside the light of a tea light.
   function round(hero, far, turn, fires) {
     let best = null, most = -9; const from = Math.atan2(pos.x - hero.pos.x, pos.z - hero.pos.z)
@@ -76,8 +78,8 @@ export function createHunter(scene, bvh, fur, events) {
     flee(from) { if (s.state === 'pounce') return; goal.subVectors(pos, from).setY(0).normalize().multiplyScalar(.42).add(pos); inside(goal); body.calm(); state('flee', 1.5) },
     // Every candle burns, and nobody has to be afraid any more. It only wanted to get warm: it comes back in little runs, sits down at the flame and says hello.
     // In the middle of a leap it brakes on its thread and comes down on its own side, never on whoever lit the last candle.
-    settle(seat, flame, door = null, unseen = null) {
-      s.strike = s.short = false; s.daze = SHY; body.calm(); goal.copy(seat); s.fire.copy(flame).setY(0); s.left = 9; s.stuck = s.night = s.came = 0; s.door = door; s.unseen = unseen
+    settle(seat, flame, door = null, unseen = null, path = null) {
+      s.strike = s.short = false; s.daze = SHY; body.calm(); goal.copy(seat); s.fire.copy(flame).setY(0); s.left = 9; s.stuck = s.night = s.came = 0; s.door = door; s.unseen = unseen; s.path = path; s.way = null
       if (s.state === 'pounce') onto = () => { onto = null; pos.copy(body.pos).multiplyScalar(BIG); events.land(pos); s.daze = s.since + .5 }; state('come', 9)
     },
     // hero: whom it hunts. fires: tea lights with `on`, `at` and `reach`. bright: how well the match burns, 0 to 1.
@@ -112,20 +114,21 @@ export function createHunter(scene, bvh, fur, events) {
         if (body.mode === 'air') { body.braked = true; const close = 1 - smoothstep(far, .05, .1), k = 1 - Math.exp(-dt * lerp(14, 160, close)); a.subVectors(pos, hero.pos).setY(0).setLength(lerp(.3, .9, close)) // the closer, the harder
           body.vel.x += (a.x - body.vel.x) * k; body.vel.z += (a.z - body.vel.z) * k
         } else if (s.since < s.daze) turn(hero.pos); else if (body.mode === 'ground') {
-          // Round the flame, but never past whoever stands there, and the last bit very slowly.
-          const at = p => Math.atan2(p.x - s.fire.x, p.z - s.fire.z), w = at(pos), way_ = about(w, at(goal), at(hero.pos)), r = Math.hypot(pos.x - s.fire.x, pos.z - s.fire.z), left = Math.hypot(goal.x - pos.x, goal.z - pos.z), rest = (s.came ? left : Math.abs(way_) * .12 + Math.abs(r - .066)) + pos.y * .6; a.copy(goal)
+          // It knows the way, see ways.js. The last bit it goes very slowly.
+          const flat = p => Math.hypot(p.x - pos.x, p.z - pos.z), left = flat(goal); if (!s.way) s.way = !s.came && s.path?.(pos) || [goal]
+          while (s.way.length > 1 && (flat(s.way[0]) < .045 || flat(s.way[1]) < flat(s.way[0]))) s.way.shift()
+          a.copy(s.way[0]); const rest = flat(a) + s.way.length * .02 + pos.y * .6
           if (rest < s.left - .006) { s.left = rest; s.stuck = 0 } else s.stuck += dt
           // Nobody is looking? Then it comes from beside the lens, as soon as that is on its way.
-          if (s.door && left > .12 && s.unseen(pos) && s.unseen(s.door)) { const w = Math.atan2(goal.x - s.door.x, goal.z - s.door.z); put(s.door.x, s.door.z, w); s.yaw = w + Math.PI; s.door = null; s.came = s.night; s.left = 9; s.stuck = 0; return }
+          if (s.door && left > .12 && s.unseen(pos) && s.unseen(s.door)) { const w = Math.atan2(goal.x - s.door.x, goal.z - s.door.z); put(s.door.x, s.door.z, w); s.yaw = w + Math.PI; s.door = s.way = null; s.came = s.night; s.left = 9; s.stuck = 0; return }
           const wait = s.came && s.night < 2.2 && s.unseen(pos); if (wait) { s.daze = s.since; s.stuck = 0 }
-          if (Math.abs(way_) > .5 && r < .5 && !s.came) { const to = w + Math.sign(way_) * Math.min(.6, Math.abs(way_)) * (1 - smoothstep(r, .17, .22)), out = clamp(r, .115, .17); a.set(s.fire.x + Math.sin(to) * out, 0, s.fire.z + Math.cos(to) * out); inside(a) }
           if (far < .075 && left > .05) { const k = (.075 - far) * 4 / far; a.x += (pos.x - hero.pos.x) * k; a.z += (pos.z - hero.pos.z) * k } // and not over anybody's feet
-          if (wait) turn(goal, 5); else if (left < .018 && pos.y < .03) state('warm', 1e9); else if (s.stuck > .5 && left > .045 && [goal, a].some(p => p.distanceTo(pos) < .5 && past(p, s.fire) > .03 && past(p, hero.pos) > .035 && s.over.copy(p))) state('hop', .36); /* never across a flame, or over anybody's head */ else if (left < .05 && body.up.y < .6) walk(a.set(body.up.x, 0, body.up.z).setLength(.1).add(pos), .3, dt); /* down a wall is away from it */ else if (body.up.y < .85 || pos.y > .02) walk(a, .3, dt); else if (left < .05) walk(a, .06, dt); else if ((s.since - s.daze) % RUN < RUN * .74) walk(a, .36, dt); else turn(hero.pos, 5)
+          if (wait) turn(goal, 5); else if (left < .018 && pos.y < .03 && body.up.y > .85) state('warm', 1e9); else if (s.stuck > .5 && left > .045 && [goal, a].some(p => p.distanceTo(pos) < .5 && clear(p, hero) && s.over.copy(p))) state('hop', .36); else if (left < .05 && body.up.y < .6 && (left < .02 || body.up.x * (goal.x - pos.x) + body.up.z * (goal.z - pos.z) > 0)) walk(a.set(body.up.x, 0, body.up.z).setLength(.1).add(pos), .3, dt); /* down a wall is away from it, when the seat is below or on this side */ else if (body.up.y < .85 || pos.y > .02) walk(a, .3, dt); else if (left < .05) walk(a, .06, dt); else if ((s.since - s.daze) % RUN < RUN * .74) walk(a, .36, dt); else turn(hero.pos, 5)
         }
       } else if (s.state === 'hop') { // is something in its way? It is a jumping spider
-        const off = turn(s.over); if (body.mode === 'ground' && !body.charging) body.press(); if (body.charging) body.plan(input, 0, prey.copy(s.over).divideScalar(BIG).setY(RIDE * .001))
-        if (s.since > s.next && body.charging && off < .7) { onto = () => { onto = null; pos.copy(body.pos).multiplyScalar(BIG); events.land(pos); s.left = 9; s.stuck = 0; s.daze = .4; state('come', 9) }; body.release(); state('over', 1.5) } else if (s.since > 1.6) { body.calm(); s.left = 9; s.stuck = 0; s.daze = 0; state('come', 9) }
-      } else if (s.state === 'over') { if (s.since > s.next) { onto = null; body.calm(); s.left = 9; s.stuck = 0; s.daze = 0; state('come', 9) }
+        const off = turn(s.over); if (body.mode === 'ground' && !body.charging) body.press(); const good = body.charging && clear(s.over, hero)
+        if (s.since > s.next && good && off < .7) { onto = () => { onto = null; pos.copy(body.pos).multiplyScalar(BIG); events.land(pos); s.left = 9; s.stuck = 0; s.way = null; s.daze = .4; state('come', 9) }; body.release(); state('over', 1.5) } else if (s.since > (good ? 1.6 : .5)) { body.calm(); s.left = 9; s.stuck = 0; s.way = null; s.daze = 0; state('come', 9) }
+      } else if (s.state === 'over') { if (s.since > s.next) { onto = null; body.calm(); s.left = 9; s.stuck = 0; s.way = null; s.daze = 0; state('come', 9) }
       } else if (s.state === 'warm') { // first it looks into the flame, then at whoever is watching
         aware = .4; if (s.since < 1 || !s.eye) turn(s.fire, 6); else turn(prey.subVectors(s.eye, pos).setY(0).normalize().multiplyScalar(.8).add(way.subVectors(s.fire, pos).setY(0).normalize().multiplyScalar(.45)).add(pos), 3.2)
         const hello = s.since > 1.5 && (s.since - 1.5) % 7.5 < 1.7; if (hello && !s.wave) events.hello?.(); s.wave = hello ? 1 : 0

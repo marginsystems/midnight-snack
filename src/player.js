@@ -126,6 +126,7 @@ export function createPlayer(bvh, events) {
       const size = [0]; for (let j = 1; j < way.length; j++) size.push(size[j - 1] + way[j].distanceTo(way[j - 1]))
       const poses = [s.orientation.clone()]; if (up.dot(n2) > .5) poses.push(frame(first, up)); poses.push(frame(n2, along))
       let turn = 0; for (let j = 1; j < poses.length; j++) turn += poses[j].angleTo(poses[j - 1])
+      if (events.hot?.(way.at(-1))) return false
       s.climb = {t: 0, time: Math.max(size.at(-1) / (WALK * .85), turn / SPIN), way, size, poses, normal: n2.clone(), along: along.clone()}
       return true
     }
@@ -146,6 +147,7 @@ export function createPlayer(bvh, events) {
       const land = pos.clone().addScaledVector(brink, far); land.y = out.y; if (!clear(out, land)) return false
       const d = sight(land, DOWN, DROP + R * 2, n1); if (d >= DROP + R * 2 || n1.y < .7) continue
       below.copy(land).addScaledVector(DOWN, d).addScaledVector(n1, R); along.copy(brink).addScaledVector(n1, -brink.dot(n1)).normalize(); n2.copy(n1); if (!clear(out, below) || !fits(below, n2, along)) continue
+      if (events.hot?.(below)) continue
       if (hop) { vel.copy(brink).multiplyScalar(push); s.mode = 'air'; s.airTime = 0; s.flight = fall; s.pitchRate = 0; s.leaping = s.prey = false; return true }
       const way = [pos.clone(), out, below.clone()], size = [0]; for (let j = 1; j < 3; j++) size.push(size[j - 1] + way[j].distanceTo(way[j - 1]))
       const dip = Math.min(1.1, (pos.y - below.y) * 55), nose = brink.clone().multiplyScalar(Math.cos(dip)).addScaledVector(UP, -Math.sin(dip)), poses = [s.orientation.clone(), frame(brink.clone().multiplyScalar(Math.sin(dip)).addScaledVector(UP, Math.cos(dip)), nose), frame(n2, along)]

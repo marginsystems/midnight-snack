@@ -1,14 +1,15 @@
 // The camera stays low, so that a sugar cube is a boulder and a teapot is a cathedral.
 import * as T from 'three'
+import {wrap} from './guard.js'
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils, LEAST = .62 // it never comes closer than this part of its distance: what is still in the way then opens, see `cutaway`
 const BEAST = .042 // and this far away from the middle of the spider
 const BODY = [[-.0042, .017], [-.0036, .009], [0, .0165], [.0036, .009], [.0042, .017]] // how far to the side and how high, m
 const PAIR = {hero: .0092, face: .0105} // half as wide as whoever carries the match, and as the face of the spider, m
-const REAR = {turn: Math.PI - .55, far: .8, wide: 4} // looking back: how far round the hero the lens goes, on the side where no match is in the way, how close it comes, and how much wider it gets
+const REAR = {turn: Math.PI - .55, far: .8, wide: 4, past: .9} // looking back: how far round the hero the lens goes, on the side where no match is in the way, how close it comes, how much wider it gets, and how far it keeps from a candle in front of them
 const SKIN = .0064 // nearer than this to anything, and the corners of the picture would cut into it
 export function createCamera(camera, bvh) {
   const at = new V(), want = new V(), focus = new V(), dir = new V(), side = new V(), across = new V(), eye = new V(), probe = new V(), nudge = new V(), out_ = new V(), ray = new T.Ray(), noise = (t, s) => Math.sin(t * 13.1 + s) * .5 + Math.sin(t * 29.7 + s * 2.1) * .3 + Math.sin(t * 7.3 + s * 3.3) * .4
-  const s = {yaw: 0, pitch: .06, far: .079, fov: 47, near: .06, back: .2, open: .8, shake: 0, idle: 9, drift: 0, calm: 0, kick: 0, gap: 0, aside: 0, pan: 0, hand: -1, rear: 0, spin: 0, close: 0}
+  const s = {yaw: 0, pitch: .06, far: .079, fov: 47, near: .06, back: .2, open: .8, shake: 0, idle: 9, drift: 0, calm: 0, kick: 0, gap: 0, aside: 0, pan: 0, hand: -1, rear: 0, spin: 0, close: 0, round: 0, way: 0}
   let room = 1, slide = .0085, first = true, hid = 0, pull = 0, panned = 0, carry = 0, rise = 0, since = 9; const wall = {}, left_ = () => 1 - smoothstep(since, 0, .7)
   // How far back is free? Feel with a few rays, so the lens never ends up inside a book.
   function free(from, to, wide = .0034) {
@@ -37,15 +38,27 @@ export function createCamera(camera, bvh) {
     }
     s.aside = first ? 0 : damp(s.aside, to, Math.abs(to) > Math.abs(s.aside) ? 5.5 : 2.6, real); s.pan = first ? 0 : damp(s.pan, pan, 3.2, real)
   }
+  // Whoever looks back while they reach for a candle has it right between themselves and the lens, and its flame would leap up in front of their face.
+  // So the lens goes round to one side of it: where it looks better, if there is room.
+  function past(real, {pos}, candles, sideOf, view, rear, place) {
+    let to = 0, near = 0, i = -1; for (const [k, {at}] of candles.entries()) { const n = 1 - smoothstep(Math.hypot(at.x - pos.x, at.z - pos.z), .07, .17); if (n > near) { near = n; i = k } }
+    if (i < 0 || rear < .02) s.way = 0
+    else { // it keeps to its side until they are well past the candle on the other one
+      const {at} = candles[i], there = Math.atan2(at.x - pos.x, at.z - pos.z), off = wrap(view - there), room = way => free(focus, place(there + way * REAR.past), .013)
+      if (!s.way && Math.abs(off) < REAR.past) { const best = Math.abs(off) > .3 ? Math.sign(off) : sideOf(pos, i); s.way = room(best) < .9 && room(-best) > room(best) ? -best : best }
+      const stay = 1 - smoothstep(-off * s.way, REAR.past, REAR.past + .6); to = s.way * Math.max(0, REAR.past - off * s.way) * stay * near * rear; if (!stay) s.way = 0
+    }
+    s.round = first ? 0 : damp(s.round, to, 5, real)
+  }
   const beyond = (p, q) => { dir.subVectors(q, p); const l = dir.length(); ray.origin.copy(p); ray.direction.copy(dir).divideScalar(l); const h = bvh.raycastFirst(ray, T.DoubleSide); return !!h && h.distance < l }
   const beside_ = p => { ray.origin.copy(p); ray.direction.copy(side); const h = bvh.raycastFirst(ray, T.DoubleSide); return h ? h.distance : 1 }
   return Object.assign(s, {
     turn(x, y, rate) { s.yaw -= x * rate; s.pitch = clamp(s.pitch + y * rate * .8, -.12, .95); s.idle = 0 },
     cut() { first = true; since = 9 },
     // Whoever looks back can turn round and face it. The lens stays where it is, and from now on this way is ahead. How it looked there, a little aside and from above, fades out.
-    about() { if (s.rear < .5) return false; s.yaw += s.aside - s.rear * REAR.turn; s.pan = 0; carry = panned; rise = s.pitch - .06; since = 0; s.rear = s.spin = s.aside = 0; s.idle = 0; return true },
+    about() { if (s.rear < .5) return false; s.yaw += s.aside - s.rear * REAR.turn + s.round; s.pan = 0; carry = panned; rise = s.pitch - .06; since = 0; s.rear = s.spin = s.aside = s.round = 0; s.idle = 0; return true },
     // Follows the hero. `threat` is the spider while it is about to jump: the view opens up to hold both of them.
-    follow(real, time, hero, {threat = null, tight = 0, beast = null, face = null, back = false} = {}) {
+    follow(real, time, hero, {threat = null, tight = 0, beast = null, face = null, back = false, candles = [], sideOf = () => 1} = {}) {
       // On a tall screen there is no room beside the hero, and the thumbs cover what is at the bottom: they stand in the middle, and the view is wider.
       const tall = 1 - smoothstep(camera.aspect, .5, 1.2), beside = .0085 * (1 - .9 * tall); s.idle += real; if (since < 1) { const was = left_(); since += real; s.pitch -= rise * (was - left_()) } const speed = Math.hypot(hero.vel.x, hero.vel.z)
       // Left alone, the view comes round behind whoever walks.
@@ -55,8 +68,8 @@ export function createCamera(camera, bvh) {
       s.calm = damp(s.calm, speed > .09 ? 1 : 0, 3, real); const far = lerp(s.far, s.far * 1.14, s.calm) * (1 - .3 * tight) * lerp(1, REAR.far, clamp(s.close, 0, 1))
       // Whoever was eaten lies on the table, so then it looks down.
       want.copy(hero.pos); want.y += .0215; if (tight) want.lerp(dir.copy(hero.chest).setY(hero.pos.y + .0085), tight); focus.lerp(want, first ? 1 : 1 - Math.exp(-real * 13)); const lift = s.pitch + .16 * tight, high = Math.sin(lift), out = Math.cos(lift)
-      pair(real, hero, tight || rear > .02 ? null : face, far * (first ? 1 : room), tall); const view = s.yaw + s.aside - s.rear * REAR.turn
-      eye.set(Math.sin(view) * out, high, Math.cos(view) * out).multiplyScalar(far).add(focus); side.set(Math.cos(view), 0, -Math.sin(view))
+      pair(real, hero, tight || rear > .02 ? null : face, far * (first ? 1 : room), tall); const place = a => eye.set(Math.sin(a) * out, high, Math.cos(a) * out).multiplyScalar(far).add(focus); past(real, hero, candles, sideOf, s.yaw + s.aside - s.rear * REAR.turn, rear, place); const view = s.yaw + s.aside - s.rear * REAR.turn + s.round
+      place(view); side.set(Math.cos(view), 0, -Math.sin(view))
       // Along a wall there is no room to stand beside whoever walks there. Right behind them there always is: they have just come through.
       const spare = clamp(Math.min(beside_(focus), beside_(eye)) - .0105, -beside, beside); slide = first ? spare : damp(slide, spare, spare < slide ? 14 : 4, real); eye.addScaledVector(side, slide); eye.y = Math.max(.0065, eye.y)
       // With an apple right beside the lens half of the picture is only a dark shape. So it feels to both sides, and unless the player is just turning it, it drifts to where there is room.

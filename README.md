@@ -58,7 +58,7 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. Whoever runs away has it right behind them. |
 | Somebody who knows they are hunted | They [keep their eyes on it](src/guard.js), bend their knees, hold the match between them and it, and look over their shoulder while they run. All of it is added to ordinary walking and running clips. |
 | A face you can always see | When the spider is in front of you, [the lens swings round](src/camera.js) until both eyes are clear of your back. Your steering does not turn with it. |
-| The last candle | The lens [looks for a free way](src/ending.js) round the flame, low over the table and clear of books, cake and candlesticks. What the spider does then is worth staying for. |
+| The last candle | The lens [looks for a free way](src/ending.js) round the flame, low over the table and clear of books, cake and candlesticks. [So does the spider](src/ways.js), and what it does then is worth staying for. |
 | Shadows all round | A flame draws its shadows into six pictures. [Fur says how many of its strands are in each](src/hair.js), the hero is one single shape there, and only the crumbs near the flame go in. |
 | Fur from afar | A strand is thinner than a pixel there, so [fewer of them are drawn, and each covers more](src/hair.js). |
 | Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. As soon as the real eyes are large enough to be seen, they are gone. |
