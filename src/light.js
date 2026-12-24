@@ -67,7 +67,9 @@ T.ShaderChunk.shadowmap_pars_fragment = T.ShaderChunk.shadowmap_pars_fragment.re
     for ( int i = 0; i < 10; i ++ ) {
       float t = float( i ) * 2.399963 + spin; open += step( dp, unpackRGBAToDepth( texture2D( map, cubeToUV( dir + ( a * cos( t ) + b * sin( t ) ) * sqrt( ( float( i ) + ring ) / 10. ) * wide, ty ) ) ) );
     }
-    #ifdef ROUND
+    #ifdef CHINA
+      intensity *= mix( .2, .78, smoothstep( .02, .06, len - block ) ); // a handle stands so close to its cup that light finds a way round it
+    #elif defined( ROUND )
       intensity *= .78;
     #endif
     return mix( 1., open / 10., intensity );
@@ -329,6 +331,7 @@ float soft2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec3 q;
 float pool(vec2 p,vec2 at,vec2 size,float turn){vec2 d=p-at;float c=cos(turn),s=sin(turn);d=vec2(c*d.x+s*d.y,c*d.y-s*d.x)/size;return 1.-length(d);}
 vec2 wetness(vec2 p){
   float edge=(soft2(p*34.)-.5)*.5+(soft2(p*95.)-.5)*.2,k=max(max(pool(p,vec2(.015,.172),vec2(.215,.062),.05),pool(p,vec2(-.3,.142),vec2(.1,.034),-.14)),max(pool(p,vec2(-.412,.152),vec2(.062,.028),.2),pool(p,vec2(.29,.246),vec2(.1,.042),.12)));
+  k=max(k,pool(p,vec2(-.452,.232),vec2(.086,.05),.9));
   k=max(k,max(pool(p,vec2(-.37,.052),vec2(.085,.026),.08),max(pool(p,vec2(.235,.3),vec2(.034,.022),.3),pool(p,vec2(.02,-.275),vec2(.07,.026),-.3))));
   k+=edge*.55;float film=smoothstep(.42,.72,soft2(p*6.+3.)+(soft2(p*21.)-.5)*.35)*.34;
   return vec2(max(smoothstep(.0,.1,k),film),smoothstep(.0,.3,k));}`
@@ -344,12 +347,15 @@ const surfaces = {
     relief=fibre*.012*a+fine*.005*b-slit*.05;shade=(1.+(fibre-.5)*.2*a+(fine-.5)*.16*b)*(1.-.4*late)*(1.-.66*slit);rub=slit*.4+(fibre-.5)*.1*a+(fine-.5)*.08*b;`,
   wood: `float px=length(fwidth(mm)),a=seen(px*2.),b=seen(px*6.),n=grain(mm*2.),k=grain(mm*6.);
     relief=n*.02*a+k*.008*b;shade=1.+(n-.5)*.24*a+(k-.5)*.22*b;rub=(k-.5)*.15*b;`,
-  // Cut out of half a log and oiled. It is wood all through, so the rings of the tree come out wherever the knife went, and the pores run with the grain.
-  bowl: `float px=length(fwidth(mm)),bend=grain(mm*vec3(.007,.02,.02))*26.+grain(mm*vec3(.03,.08,.08))*3.,far0=length(vec2(mm.y+46.,(mm.z-196.)*.72))+bend,ring=far0/4.4,year=floor(ring),part=ring-year;
-    vec2 g=vec2(mm.x,far0),p0=fwidth(g);float a=seen(max(p0.y*1.6,p0.x*.1)),b=seen(max(p0.y*4.5,p0.x*.3)),late=smoothstep(.25,.92,part)*(1.-smoothstep(.94,1.,part))*(.4+.6*speck(vec2(year,5.)))*seen(fwidth(ring)*1.3);
-    float fibre=grain(vec2(g.x*.06,g.y*1.6)),fine=grain(vec2(g.x*.22,g.y*4.6)),slit=max(pores(g,vec2(9.,.62),.075,.5-.25*late,p0),pores(g+vec2(31.7,.23),vec2(5.2,.4),.05,.42-.2*late,p0)*.8);
-    {vec3 l1=vec3(.3,.6,.1);float tone=dot(diffuseColor.rgb,l1)/max(dot(textureLod(map,vMapUv,6.).rgb,l1),.01);diffuseColor.rgb=mix(vec3(.095,.05,.026),vec3(.235,.135,.07),smoothstep(.2,.8,grain(mm*vec3(.012,.03,.03)+2.)))*mix(1.,clamp(tone,.35,1.7),.5);}
-    even=.6;relief=fibre*.02*a+fine*.006*b-slit*.05-late*.04;shade=(1.+(fibre-.5)*.42*a+(fine-.5)*.3*b)*(1.-.5*late)*(1.-.6*slit);rub=slit*.35+(fibre-.5)*.14*a-.36;`,
+  // Stoneware out of a wood kiln. The glaze ran down while it was hot: deep blue where it lies thick, milky in the runs, honey brown where it broke over the lip.
+  // Above the foot it stopped, in a thick wavy bead, and below that the clay is bare.
+  bowl: `float px=length(fwidth(mm)),a=seen(px*.2),b=seen(px*2.),c=seen(px*5.),cloud=grain(mm*.05+3.),run0=grain(vec3(mm.x*.17,mm.y*.022,mm.z*.17)+4.*grain(mm*.03)),fine0=grain(vec3(mm.x*.6,mm.y*.09,mm.z*.6)),up0=(normalize(vNormal)*mat3(viewMatrix)).y;
+    float over=mm.y-25.+10.*grain(vec3(mm.x*.03,1.,mm.z*.03))+9.*grain(vec3(mm.x*.075,3.,mm.z*.075)),wide0=max(.18,px*.7),glazed=smoothstep(-wide0,wide0,over),bead=glazed*exp(-max(over,0.)/1.6);
+    float thin=smoothstep(.35,.8,up0+(run0-.5)*.5),thick=clamp(run0*.65+cloud*.35+bead*.5,0.,1.),r0=.02+.3*smoothstep(.45,.95,grain(mm*.31+5.)),r1=.02+.26*smoothstep(.4,.9,grain(mm*.37+11.)),fleck=b>0.?smoothstep(r0,r0-.09,cells(mm*.42+1.).x)*b:0.,iron=b>0.?smoothstep(r1,r1-.08,cells(mm*.75+9.).x)*b:0.;
+    vec3 blue=mix(vec3(.008,.03,.05),vec3(.02,.1,.125),smoothstep(.25,.62,thick));blue=mix(blue,vec3(.14,.27,.25),smoothstep(.6,.86,thick*.75+fine0*.25)*.6);
+    vec3 clay=vec3(.36,.2,.105)*(.72+.4*cloud+.24*grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02)))*(1.-.5*exp(min(over,0.)/.9))*(1.-.5*iron);
+    diffuseColor.rgb=mix(clay,mix(blue,mix(vec3(.12,.05,.02),vec3(.3,.15,.05),run0),thin)*(1.-.7*iron)+vec3(.12,.16,.13)*fleck*.42,glazed);
+    even=.97;relief=grain(mm*.055)*1.5*a+run0*.12*a+iron*.004*c+glazed*.5+bead*.45+(1.-glazed)*(grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02))*.07*b+grain(mm*5.)*.012*c);shade=1.;slick=(.92-.25*thin)*glazed;rub=(1.-glazed)*.2;`,
   crumb: `float px=length(fwidth(mm)),a=seen(px*1.7),b=seen(px*5.),n=grain(mm*1.7),k=grain(mm*5.);
     relief=n*.07*a+k*.026*b;shade=1.+(n-.5)*.3*a+(k-.5)*.3*b;rub=(k-.5)*.2*b;`,
   // A lemon under its wax: every pore is a dent, and between them it shines.
@@ -363,7 +369,7 @@ const surfaces = {
     diffuseColor.rgb=scanned(map,vMapUv,diffuseColor.rgb,1.);{float l0=dot(diffuseColor.rgb,vec3(.3,.6,.1));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.4,.04,.026)*(.55+2.9*l0)+vec3(.5,.36,.16)*smoothstep(.1,.36,l0),.72);}relief=n*.06*a+(mark-1.)*.02+k*.0016*b;shade=1.+(k-.5)*.1*b;even=.86;slick=.72-.34*dull;rub=smoothstep(.66,.9,k)*.08*b;`,
   // A pomegranate is bound in leather too: a hard rind with fine pores, worn shiny where it was carried about, and brown where it rubbed on its neighbours.
   rind: `float px=length(fwidth(mm)),a=seen(px*.5),b=seen(px*1.6),c=seen(px*5.),n=grain(mm*.3),k=grain(mm*5.),dull=smoothstep(.42,.8,grain(mm*.12));vec2 c0=b>0.?cells(mm*.95+.5*grain(mm*.6)):vec2(.4,.8);float net=smoothstep(.0,.3,c0.y-c0.x),pore=smoothstep(.2,.07,c0.x)*smoothstep(.4,.7,grain(mm*.37+4.));
-    diffuseColor.rgb=scanned(map,vMapUv,diffuseColor.rgb,1.2);relief=n*.22*a+(mark-1.)*.05+net*.018*b-pore*.05*b+k*.003*c;shade=(1.-(1.-net)*.16*b)*(1.-pore*.42*b)*(1.+(k-.5)*.14*c);even=.6;slick=.58-.36*dull;rub=pore*.2+smoothstep(.6,.9,k)*.1*c;`,
+    diffuseColor.rgb=scanned(map,vMapUv,diffuseColor.rgb,1.2);{float l0=dot(diffuseColor.rgb,vec3(.3,.6,.1)),blush=grain(vec3(mm.x*.05,mm.y*.016,mm.z*.05)+2.);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.3,.018,.022),vec3(.5,.075,.03),blush)*(.6+1.6*l0),.8);}relief=n*.3*a+(mark-1.)*.012+net*.004*b-pore*.03*b+k*.002*c;shade=(1.-(1.-net)*.05*b)*(1.-pore*.3*b)*(1.+(k-.5)*.08*c);even=.9;slick=.7-.3*dull;rub=pore*.2+smoothstep(.6,.9,k)*.08*c;`,
   glaze: `float px=length(fwidth(mm)),a=seen(px*.8),b=seen(px*4.),n=grain(mm*.8),k=grain(mm*4.),dust=smoothstep(.83,.93,k);
     relief=n*.006*a+dust*.008*b;shade=1.-dust*.1*b+(n-.5)*.05*a;rub=dust*.3*b+(n-.5)*.05*a;`,
   // Old china: ink and gold under a glaze that has crackled, smooth as water where it has not.
@@ -456,10 +462,10 @@ export function baked(material, atlas, range) {
   material.lightMapIntensity = range * Math.PI
   material.onBeforeCompile = shader => {
     shader.uniforms.cutaway = cutaway; shader.uniforms.turn = turn; shader.uniforms.blockers = blockers; shader.uniforms.spines = spines; if (sharp) shader.uniforms.fine = fines[material.name]; Object.assign(shader.uniforms, fires)
-    const round = /^(china|skin|rind|zest)$/.test(surface)
+    const round = /^(china|skin|rind|zest|bowl)$/.test(surface)
     // A cup is made of flat pieces, and the piece that turns away from the flame would cast a hard shadow on itself. So it looks for its shadow a millimetre further out.
     if (round) shader.vertexShader = shader.vertexShader.replace('#include <shadowmap_vertex>', T.ShaderChunk.shadowmap_vertex.replace('pointLightShadows[ i ].shadowNormalBias', '.0012'))
-    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}${surface === 'china' ? '#define CHINA\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       ${surface === 'table' ? '' : `if (cutaway.w > 0.) { vec3 p = -vViewPosition; float t = dot(p, cutaway.xyz) / dot(cutaway.xyz, cutaway.xyz);
         float open = length(p - cutaway.xyz * t) / (cutaway.w * min(1., (1. - t) * 4.));
         if (t < .94 && smoothstep(1.2, .5, open) > fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))))) discard; }`}`)

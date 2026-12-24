@@ -78,7 +78,7 @@ export function createCamera(camera, bvh) {
       if (rear > .02 && face) { const x = focus.x - at.x, z = focus.z - at.z, X = face.x - at.x, Z = face.z - at.z, off = Math.atan2(X * z - Z * x, X * x + Z * z), far_ = Math.hypot(face.x - focus.x, face.z - focus.z); pan += clamp(off, -.7, .7) * .46 * rear * (1 - smoothstep(Math.abs(off), .75, 1.2)) * (1 - smoothstep(far_, .26, .4)) }
       panned = pan; if (pan) camera.rotateOnWorldAxis(camera.up, pan)
       // Seen from its own height the room stands over whoever walks here, and the table is only the floor. From above it is a map.
-      camera.rotateX(lerp(.128, -.02, tall) * (1 - smoothstep(s.pitch, .1, .5)) * (1 - tight))
+      camera.rotateX(lerp(.088, -.02, tall) * (1 - smoothstep(s.pitch, .1, .5)) * (1 - tight))
       s.shake *= Math.exp(-real * 4.6); const k = s.shake * .03, hand = .0022; camera.rotateX(noise(time * .5, 1) * hand + noise(time * 2.4, 2) * k); camera.rotateY(noise(time * .43, 5) * hand + noise(time * 2.2, 7) * k); camera.rotateZ(noise(time * .37, 9) * hand * .6 + noise(time * 2, 3) * k * .7)
       s.kick *= Math.exp(-real * 5); const fov = damp(camera.fov, s.fov + 17 * tall + 7 * s.calm - 7 * tight + REAR.wide * clamp(s.close, 0, 1) + s.kick, first ? 1e3 : 5, real); if (Math.abs(fov - camera.fov) > .001) { camera.fov = fov; camera.updateProjectionMatrix() }
       // What hunts them is never a blur. As soon as it comes into the picture, the lens draws both of them sharp, and lets go again when it is gone.

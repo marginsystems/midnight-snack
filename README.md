@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
-![A tiny figure in a nightcap and a fur-trimmed red cape holds up a burning match. A giant, furry jumping spider sits on an apple in front of a Christmas tree and looks down](docs/behind.jpg)
+![A tiny figure in a nightcap and a fur-trimmed red cape holds up a burning match. A giant, furry jumping spider leaps at them from behind a teacup](docs/leap.jpg)
 
 In [Spider Simulator](https://github.com/marginsystems/spider-simulator) you were the spider. Tonight you are the snack.
 
@@ -51,7 +51,8 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | Candles | The baked glow fades in with the flame, and [the wax](src/light.js) glows from the wick outwards, melts and mirrors it. A second live light draws [only the shadows of things that move](src/lens.js). |
 | Light in the air | [Fog marched through the moon's and the match's shadow maps](src/lens.js), so beams have edges, with [drifting noise](src/mist.js) in it. |
 | The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a kettle under the cooker hood, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
-| Wood | [Growth rings, pores and wear](src/light.js), worked out in millimetres. The table is walnut, and the fruit bowl is turned from one piece, so its rings run round it. |
+| Wood | [Growth rings, pores and wear](src/light.js), worked out in millimetres. The table is walnut, and the cake stands on a board of its own. |
+| Pottery | China has soft shadows and mirrors the flame. The fruit bowl is [glazed stoneware](src/light.js): the glaze runs, pools, breaks brown over the lip and stops in a thick bead above the bare foot. |
 | Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
 | Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. Whoever runs away has it right behind them. |

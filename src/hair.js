@@ -102,14 +102,14 @@ void main() {
     float behind = pow(max(0., dot(-V, L)), 3.);
     col += (albedo * .9 + .008) * sun * behind * smoothstep(.25, 1., vT) * .55;
   #endif
-  col += (albedo * .9 + .02) * outline(N, V) * smoothstep(.15, 1., vT) * 1.5;
+  col += (albedo * .9 + .02) * outline(N, V) * smoothstep(.15, 1., vT) * mix(1.5, .6, smoothstep(.16, .27, vTint.b));
   // The match and the tea lights: the same strand, lit from close by.
   #if NUM_POINT_LIGHTS > 0
     PointLight lamp; vec3 P = (viewMatrix * vec4(vWorld, 1.)).xyz;
     #pragma unroll_loop_start
     for (int i = 0; i < NUM_POINT_LIGHTS; i ++) {
       lamp = pointLights[i];
-      { vec3 to = lamp.position - P; float far = length(to); vec3 M = (vec4(to / far, 0.) * viewMatrix).xyz, fire = lamp.color * min(1. / (far * far), 2600.);
+      { vec3 to = lamp.position - P; float far = length(to); vec3 M = (vec4(to / far, 0.) * viewMatrix).xyz, fire = lamp.color * min(1. / (far * far), 2600.) * (1. + 1.6 * smoothstep(.045, .13, far)); // what comes out of the dark is seen a little earlier than it would be
         #if UNROLLED_LOOP_INDEX == 0
           { float round = dot(N, M) * .5 + .5; col += albedo * min(fire, vec3(9.)) * RECIPROCAL_PI * round * round * deep * mix(.16, .5, smoothstep(.16, .27, vTint.b)); } // the paler the wool, the further light wanders in it
         #endif

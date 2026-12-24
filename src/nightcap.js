@@ -6,7 +6,7 @@ import {ACTORS} from './lens.js'
 import {furMesh, grow} from './hair.js'
 
 const V = T.Vector3, {lerp} = T.MathUtils
-export const FLEECE = [.31, .285, .25] // white wool. Any paler and it burns out beside the match
+export const FLEECE = [.25, .235, .215] // white wool. Any paler and it burns out beside the match
 // From the brim up to where the tip starts to hang: height, how far to the side and back, how wide and how deep, how much lower at the back.
 const RINGS = [[1.742, 0, -.008, .087, .107, .3], [1.776, .001, -.01, .087, .105, .2], [1.806, .004, -.014, .077, .092, .1], [1.834, .011, -.022, .062, .072, 0]]
 const TOP = [.03, 1.874, -.044], LINK = .066, LINKS = 5, WIDE = [.053, .047, .04, .031, .022], ROUND = 22, BETWEEN = 3, BOBBLE = .037

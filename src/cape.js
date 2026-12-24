@@ -13,7 +13,7 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs, arms}
     if (i < W - 2) threads.push([k, k + 2, wide(j) * 2, .12]); if (j < H - 2) threads.push([k, k + W * 2, STEP * 2, .2]) // it bends, but not like paper
   }
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(at, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index)
-  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.4, .017, .013), roughness: .8, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 2.4}), before = cloth.onBeforeCompile
+  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.4, .017, .013), roughness: .8, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 1.3}), before = cloth.onBeforeCompile
   cloth.defines = {...cloth.defines, USE_UV: ''}
   cloth.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)

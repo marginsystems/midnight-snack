@@ -91,10 +91,12 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     gl_FragColor=vec4(sum,exp(-swallowed));
   }`)
   // Puts the mist in front of the picture, and the picture into the wet table.
-  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), before: u(new T.Matrix4()), soft: u(null), movers: u([new T.Vector4(0, -9, 0, 0), new T.Vector4(0, -9, 0, 0)]), turn, wet: u(1), gleam: MOOD.gleam, damp: MOOD.damp}, `
-  uniform sampler2D frame,depth,fog,soft;uniform vec2 pixel;uniform mat4 inverse,screen,before;uniform vec4 movers[2];uniform vec3 eye;uniform float turn,wet,gleam,damp;
+  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), before: u(new T.Matrix4()), soft: u(null), movers: u([new T.Vector4(0, -9, 0, 0), new T.Vector4(0, -9, 0, 0)]), turn, wet: u(1), gleam: MOOD.gleam, damp: MOOD.damp, flames: u(Array.from({length: 4}, () => new T.Vector4()))}, `
+  uniform sampler2D frame,depth,fog,soft;uniform vec2 pixel;uniform mat4 inverse,screen,before;uniform vec4 movers[2];uniform vec3 eye;uniform vec4 flames[4];uniform float turn,wet,gleam,damp;
   ${zfn}${puddle}
   vec3 place(vec2 uv,float z){vec4 w=inverse*vec4(uv*2.-1.,z*2.-1.,1.);return w.xyz/w.w;}
+  // A flame has no depth, so whatever stands behind it would look just as bright in the table, and in rags. A ray that ends there looks somewhere around it instead.
+  vec2 past(vec2 o,float wide,float a){for(int k=0;k<4;k++){vec4 f=flames[k];vec2 e=(o-f.xy)/(f.zw*wide);if(dot(e,e)<1.)return f.xy+vec2(cos(a),sin(a))*f.zw*wide*(1.+.6*fract(a*3.7));}return o;}
   void main(){
     float z=texture2D(depth,vUv).x,far=metres(z);vec3 c=texture2D(frame,vUv).rgb,p=place(vUv,z);
     if(wet>0.&&abs(p.y)<.0007+far*.0012&&abs(p.x)<.858&&abs(p.z)<.478){
@@ -126,14 +128,15 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
         // so it comes from the last picture, which has it blurred already. Varnish draws a lamp out into a long streak.
         if(hit>0.&&(metres(texture2D(depth,open).x)>.5||!met&&ahead)){
           vec4 q=before*vec4(p+reflect(v,normalize(vec3(wave.x,1.,wave.y)))*2.4,1.);vec2 o=q.xy/q.w*.5+.5;float all=0.;hit=0.;
-          if(q.w>0.)for(int k=0;k<7;k++){float y=(float(k)-3.+n1-.5)/3.;vec2 u=o+vec2((n2-.5)*(.1-v.y)*pixel.x/pixel.y,y)*rough*2.2,e=smoothstep(vec2(0.),vec2(.07),u)*smoothstep(vec2(0.),vec2(.07),1.-u);float g=exp(-2.2*y*y);all+=g;vec3 l=texture2D(soft,u).rgb;got+=l*min(1.,gleam/max(l.r,max(l.g,max(l.b,.001))))*e.x*e.y*g;}
+          if(q.w>0.)for(int k=0;k<7;k++){float y=(float(k)-3.+n1-.5)/3.;vec2 u=past(o+vec2((n2-.5)*(.1-v.y)*pixel.x/pixel.y,y)*rough*2.2,1.8,a+float(k)*2.4),e=smoothstep(vec2(0.),vec2(.07),u)*smoothstep(vec2(0.),vec2(.07),1.-u);float g=exp(-2.2*y*y);all+=g;vec3 l=texture2D(soft,u).rgb;got+=l*min(1.,gleam/max(l.r,max(l.g,max(l.b,.001))))*e.x*e.y*g;}
           got/=max(all,.001);
         }
         // It fades where the ray itself comes near the edge of the picture, also when something else stands in for what it met.
         vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);at=open;
         if(hit>0.){float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*1.2*t/(far+t),.05);
           // One ray in a hundred meets a small lamp far away, and that would be a bright dot in the varnish. So each looks around a little where it ends.
-          int looks=smear>.0015?7:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+n2)/float(looks));o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
+          bool burns=past(at,1.25,0.)!=at;if(burns)most=.35;int looks=burns||smear>.0015?7:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+n2)/float(looks));o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
+            o=past(o,1.25,a+float(k)*2.4);
             vec4 air=texture2D(fog,o);vec3 g=texture2D(frame,o).rgb*air.a+air.rgb;got+=g*min(1.,most/max(g.r,max(g.g,max(g.b,.001))));}
           got*=e.x*e.y/float(looks);}
         c+=got*fresnel*wet;
@@ -223,12 +226,15 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     const all = renderer.shadowMap.needsUpdate; shadows(lights.filter(l => l !== taper), scene, camera)
     if (taper.intensity > 0 && lights.includes(taper)) { taper.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadows([taper], scene, only); renderer.shadowMap.needsUpdate = all && renderer.shadowMap.needsUpdate }
   }
+  const spot = new T.Vector3()
   function render({time, near, far, aperture = 1, speed = 0, fade = 0, exposure = 1, grey = 0, cast = [], mist = 1, wet = 1, cold = 1}) {
     renderer.info.reset(); turn.value = (turn.value + 1) % 32; match.shadow.radius = taper.shadow.radius = turn.value
     common.time.value = time; common.sharp.value.set(near, far); common.aperture.value = aperture
     steady.nudge(W, H); renderer.setRenderTarget(frame); renderer.render(scene, camera)
     const f = mFog.uniforms, m = mWhole.uniforms
     f.inverse.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); f.eye.value.copy(camera.position); m.before.value.copy(m.screen.value); m.movers.value.forEach((v, i) => { const one = cast[i]; if (one) { v.setFromMatrixPosition(one.root.matrixWorld); v.y += one.up || 0; v.w = one.wide } else v.set(0, -9, 0, 0) }); m.soft.value = bokeh.texture; m.screen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); m.wet.value = wet
+    // Where the flames are in the picture, and how wide and high.
+    m.flames.value.forEach((v, i) => { const lit = i ? fires.candle.value.getComponent(i - 1) : match.intensity, away = -spot.copy(i ? fires.teaAt.value[i - 1] : match.position).applyMatrix4(camera.matrixWorldInverse).z; if (!(lit > 0) || away < camera.near) return v.set(9, 9, 1, 1); spot.applyMatrix4(camera.projectionMatrix); const high = .0095 * camera.projectionMatrix.elements[5] / away / 2; v.set(spot.x / 2 + .5, spot.y / 2 + .5, high * H / W * .8, high) })
     f.mist.value = mist; f.drift.value ||= drift(); f.moonMap.value = moon.shadow.map.texture; f.moonMatrix.value.copy(moon.shadow.matrix); f.moonDir.value.copy(moon.position).sub(moon.target.position).normalize(); f.moonColor.value.copy(moon.color).multiplyScalar(moon.intensity)
     f.matchMap.value = match.shadow.map?.texture; f.matchAt.value.copy(match.position); f.matchGlow.value.set(match.color.r, match.color.g, match.color.b).multiplyScalar(match.shadow.map ? match.intensity : 0); f.side.value = match.shadow.mapSize.x
     f.taperMap.value = taper.shadow.map?.texture; f.taperSide.value = taper.shadow.mapSize.x
