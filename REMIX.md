@@ -195,7 +195,7 @@ import {createCat as createSpider} from './cat.js'
 ## Keep it working
 
 - **Paths stay relative**: the game runs from a subfolder. Use `new URL('hero/x.glb', document.baseURI)`, never `/hero/x.glb`. No requests to other servers, so no fonts, scripts or pictures from a CDN.
-- **No camera and no multiplayer server** in a remix; this game needs neither. **No storage** on the arcade: wrap `localStorage` in `try`, as `src/main.js` does.
+- **No camera and no multiplayer server** in a remix; this game needs neither. **Saves work** on the arcade: it keeps `localStorage` for each game and player. Wrap every use in `try`, as `src/main.js` does.
 - **Phones** get smaller pictures and 40 percent of the fur (`src/phone.js`), a thumb stick and a roll button. Look at your remix with `?phone=1` too, and at 390 x 844.
 - **Shaders**: a new material goes through `lit()`, and what moves is on the layer `ACTORS` (`src/hunter.js` does that for the hunter). `src/steady.js` follows at most 48 rods in `solid`, 16 of them are the player's.
 - **Looks unused, is needed**: `public/basis/`, `public/data/phone/`, `public/data/probes.bin`, `src/crushed.js`, `src/mirror.js`, `src/film.js`, `tools/pieces.mjs`, and `vite` among the dependencies.
