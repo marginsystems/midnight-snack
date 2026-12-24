@@ -7,8 +7,9 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createCamera} from '../src/camera.js'
 import {createCape} from '../src/cape.js'
-import {createEnding} from '../src/ending.js'
+import {createEnding, round} from '../src/ending.js'
 import {createPuffs, createSparks} from '../src/fire.js'
+import {furMesh, grow} from '../src/hair.js'
 import {bump} from '../src/hero.js'
 import {createHunter} from '../src/hunter.js'
 import {LAMPS} from '../src/lamps.js'
@@ -98,15 +99,21 @@ test('turning round does not make the picture jump, with a spider in it and from
     assert.equal(cam.about(), true); back = false; for (let i = 0; i < 40; i++) { const [mm, degrees] = step(); assert.ok(mm < 2.5 && degrees < 1.2, `${x} ${up}: ${mm.toFixed(1)} mm and ${degrees.toFixed(1)} degrees in picture ${i}`) }
   }
 })
-test('at the end the lens goes up and away without going through anything', () => {
-  const things = [[-.1, .09, .1, .3, .18, .3], [-.42, .08, -.2, .2, .16, .16], [.15, .2, -.1, .06, .4, .06]], ray = new T.Ray(), was = new T.Vector3(), first = new T.Vector3(); let tried = 0
-  for (const [x, z] of [[-.4, .05], [.3, .2], [.05, -.3]]) for (let turn = 0; turn < 6; turn++) {
-    const bvh = table(things), lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, bvh), hero = someone(x, z); cam.yaw = turn * Math.PI / 3; for (let i = 0; i < 40; i++) cam.follow(1 / 60, 0, hero)
-    if (cam.gap > .05) continue; tried++; const end = createEnding(lens, bvh, cam); first.copy(lens.position); end.begin(hero); was.copy(first); let fastest = 0
-    for (let i = 0; i < 390; i++) { end.step(i / 60, 0, null); const l = lens.position.distanceTo(was); fastest = Math.max(fastest, l); if (l > 1e-6) { ray.origin.copy(was); ray.direction.subVectors(lens.position, was).normalize(); const hit = bvh.raycastFirst(ray, T.DoubleSide); assert.ok(!hit || hit.distance > l, `from ${x}, ${z}, ${turn}: through something after ${(i / 60).toFixed(1)} s`) } if (!i) assert.ok(l < .001, 'it starts where the lens was'); was.copy(lens.position) }
-    assert.ok(was.z > .7 && was.y > .2, 'it sees the whole table'); assert.ok(fastest < .014, (fastest * 60).toFixed(2) + ' m/s')
+test('at the end the lens comes to rest low over the table, goes through nothing, and sees all three', () => {
+  const things = [[-.1, .09, .1, .3, .18, .3], [-.42, .08, -.24, .2, .16, .12], [.15, .2, -.1, .06, .4, .06]], places = [[-.4, .05], [.33, .2], [.05, -.3]], flames = places.map(([x, z]) => new T.Vector3(x, .0245, z)), ray = new T.Ray(), was = new T.Vector3(); let tried = 0
+  const bvh = table(things), hits = (from, to) => { ray.origin.copy(from); ray.direction.subVectors(to, from); const l = ray.direction.length(); if (l < 1e-6) return false; ray.direction.divideScalar(l); const h = bvh.raycastFirst(ray, T.DoubleSide); return !!h && h.distance < l }
+  for (const [i, [x, z]] of places.entries()) for (let turn = 0; turn < 6; turn++) for (const wide of [16 / 9, 9 / 16]) {
+    const w = turn * Math.PI / 3, hero = someone(x + Math.sin(w) * .056, z + Math.cos(w) * .056), lens = new T.PerspectiveCamera(50, wide, .0035, 14), cam = createCamera(lens, bvh), at = `candle ${i}, ${turn}, ${wide.toFixed(1)}`; cam.yaw = w; for (let k = 0; k < 40; k++) cam.follow(1 / 60, 0, hero)
+    if (cam.gap > .05) continue; tried++; const end = createEnding(lens, bvh, cam, flames), {seat, door} = end.begin(hero, i, new T.Vector3(x + .2, .016, z + .1)); was.copy(lens.position); let fastest = 0
+    for (let k = 0; k < 400; k++) { end.step(k / 60, 0, null); fastest = Math.max(fastest, lens.position.distanceTo(was)); assert.ok(!hits(was, lens.position), `${at}: through something after ${(k / 60).toFixed(1)} s`); was.copy(lens.position) }
+    lens.updateMatrixWorld(); assert.ok(was.y < .16, at + ': it is low'); assert.ok(fastest < .014, `${at}: ${(fastest * 60).toFixed(2)} m/s`); assert.ok(seat.distanceTo(hero.pos) > .07, at + ': the spider does not sit on anybody')
+    for (const [who, p] of [['hero', hero.chest], ['flame', flames[i]], ['spider', seat.clone().setY(.018)]]) { const {x, y} = p.clone().project(lens); assert.ok(Math.abs(x) < .92 && Math.abs(y) < .92, `${at}: ${who} at ${x.toFixed(2)}, ${y.toFixed(2)}`); assert.ok(!hits(lens.position, p), `${at}: something hides the ${who}`) }
+    if (door) { assert.ok(end.unseen(door), at + ': nobody sees where it comes from'); assert.ok(!hits(door.clone().setY(.016), seat.clone().setY(.016)), at + ': and its way is free') }
   }
-  assert.ok(tried > 11, `only ${tried} of 18 places had room for a lens`)
+  assert.ok(tried > 22, `only ${tried} of 36 places had room for a lens`)
+})
+test('round a flame there are two ways, and it takes the one where nobody stands', () => {
+  for (const [a, b, c] of [[0, 2, 1], [0, 2, 4], [3, -3, 0], [-1, 1, 3], [5, .5, 2]]) { const way = round(a, b, c), passes = x => { for (let k = 0; k <= 1; k += .01) if (Math.cos(a + way * k - x) > .9999) return true; return false }; assert.ok(Math.cos(a + way - b) > .9999, 'it arrives'); assert.ok(!passes(c), `from ${a} to ${b} past ${c}`) }
 })
 test('the lens goes round until the face of the spider is not behind the hero any more', () => {
   const look = (off, turn, face) => {
@@ -134,7 +141,17 @@ test('every surface that is drawn from a sharp picture has one', () => {
   const b = readFileSync(new URL('../public/data/kitchen.glb', import.meta.url)), {materials} = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)))
   assert.deepEqual(materials.map(m => m.name).filter(n => SHARP.test(kind(n))).sort(), [...FINE].sort())
 })
-test('whoever lights the last candle under a leaping spider is not landed on, and it goes for good', () => {
+test('the further away, the fewer strands are drawn, and the shader leaves out the same ones', () => {
+  const ALL = 3000; let n = 1; const random = () => (n = n * 16807 % 2147483647) / 2147483647, coat = grow(ALL, (i, o) => { o.root.set(random(), random(), random()); o.normal.set(0, 1, 0); o.lean.set(0, 0, 1); o.width = .03 + random() * .02 }, random)
+  const mesh = furMesh(coat), camera = new T.PerspectiveCamera(50, 16 / 9, .01, 10); mesh.scale.setScalar(.003); mesh.updateMatrixWorld()
+  const drawn = far => { camera.position.set(0, 0, far); camera.updateMatrixWorld(); mesh.onBeforeRender(null, null, camera); const count = coat.instanceCount; mesh.onAfterRender(); assert.equal(coat.instanceCount, ALL); return count }
+  assert.equal(drawn(.05), ALL); assert.equal(drawn(.15), ALL); const few = drawn(3), some = drawn(.5); assert.ok(some < ALL * .7 && some > few, some + ' of them'); assert.ok(few > ALL * .37 && few < ALL * .43, few + ' of them')
+  // Whatever the shader keeps has to be among them.
+  const [, enough, least] = mesh.material.vertexShader.match(/clamp\(([\d.]+) \* shape\.y.*, ([\d.]+), 1\.\)/), {shape} = coat.attributes
+  for (let i = some; i < ALL; i++) { const x = shape.getZ(i) * 57.31, kept = Math.min(1, Math.max(least, enough * shape.getY(i) * .003 * camera.projectionMatrix.elements[5] * 1080 / 2 / .5)); assert.ok(x - Math.floor(x) > kept, 'strand ' + i) }
+})
+test('whoever lights the last candle under a leaping spider is not landed on, and it sits down at the flame', () => {
+  const flame = new T.Vector3(0, .0245, -.056), seat = new T.Vector3(.02, 0, -.119)
   const leaping = from => {
     const hero = {...someone(0, 0), safe: 0}, spider = createHunter(new T.Scene(), table([]), .02, {leap() {}, land() {}, crouch() {}, hunt() {}}), step = () => { spider.update(1 / 60, hero, [], 1); return Math.hypot(spider.pos.x, spider.pos.z) }
     spider.reset(Math.sin(from) * .15, Math.cos(from) * .15, from + Math.PI); spider.set('crouch', .4); for (let i = 0; i < 120 && spider.state !== 'pounce'; i++) step(); assert.equal(spider.state, 'pounce', 'it leaps'); return {hero, spider, step}
@@ -143,8 +160,8 @@ test('whoever lights the last candle under a leaping spider is not landed on, an
     let bite = 0; const {hero, spider, step} = leaping(from); while (!spider.caught(hero) && bite < 60) { step(); bite++ } assert.ok(bite > 10 && bite < 60, 'it would have bitten')
     for (const early of [1, 3, 6, 10, 15, bite]) {
       const {hero, spider, step} = leaping(from), at = `from ${from}, ${early} pictures before the bite`, look = new T.Vector3(); let near = 1, turned = 0, was = 1; for (let i = 0; i < bite - early; i++) was = step()
-      look.copy(spider.forward).setY(0); spider.leave(-.8, -.42, hero); for (let i = 0; i < 480 && spider.state !== 'away'; i++) { near = Math.min(near, step()); if (spider.body.mode === 'air') turned = Math.max(turned, look.angleTo(spider.forward.clone().setY(0))) }
-      assert.ok(near > Math.min(.04, was - .003), `${at}: ${(near * 1000).toFixed(0)} mm, it was at ${(was * 1000).toFixed(0)}`); assert.ok(turned < .5, `${at}: it turns round in the air`); assert.equal(spider.state, 'away', at)
+      look.copy(spider.forward).setY(0); spider.settle(seat, flame); for (let i = 0; i < 480 && spider.state !== 'warm'; i++) { near = Math.min(near, step()); if (spider.body.mode === 'air') turned = Math.max(turned, look.angleTo(spider.forward.clone().setY(0))) }
+      assert.ok(near > Math.min(.04, was - .003), `${at}: ${(near * 1000).toFixed(0)} mm, it was at ${(was * 1000).toFixed(0)}`); assert.ok(turned < .5, `${at}: it turns round in the air`); assert.equal(spider.state, 'warm', at); for (let i = 0; i < 300; i++) step(); assert.ok(Math.hypot(spider.pos.x - seat.x, spider.pos.z - seat.z) < .025, at + ': it stays there')
     }
   }
 })

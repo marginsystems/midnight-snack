@@ -347,15 +347,21 @@ const surfaces = {
     relief=fibre*.012*a+fine*.005*b-slit*.05;shade=(1.+(fibre-.5)*.2*a+(fine-.5)*.16*b)*(1.-.4*late)*(1.-.66*slit);rub=slit*.4+(fibre-.5)*.1*a+(fine-.5)*.08*b;`,
   wood: `float px=length(fwidth(mm)),a=seen(px*2.),b=seen(px*6.),n=grain(mm*2.),k=grain(mm*6.);
     relief=n*.02*a+k*.008*b;shade=1.+(n-.5)*.24*a+(k-.5)*.22*b;rub=(k-.5)*.15*b;`,
-  // Stoneware out of a wood kiln. The glaze ran down while it was hot: deep blue where it lies thick, milky in the runs, honey brown where it broke over the lip.
-  // Above the foot it stopped, in a thick wavy bead, and below that the clay is bare.
-  bowl: `float px=length(fwidth(mm)),a=seen(px*.2),b=seen(px*2.),c=seen(px*5.),cloud=grain(mm*.05+3.),run0=grain(vec3(mm.x*.17,mm.y*.022,mm.z*.17)+4.*grain(mm*.03)),fine0=grain(vec3(mm.x*.6,mm.y*.09,mm.z*.6)),up0=(normalize(vNormal)*mat3(viewMatrix)).y;
-    float over=mm.y-25.+10.*grain(vec3(mm.x*.03,1.,mm.z*.03))+9.*grain(vec3(mm.x*.075,3.,mm.z*.075)),wide0=max(.18,px*.7),glazed=smoothstep(-wide0,wide0,over),bead=glazed*exp(-max(over,0.)/1.6);
-    float thin=smoothstep(.35,.8,up0+(run0-.5)*.5),thick=clamp(run0*.65+cloud*.35+bead*.5,0.,1.),r0=.02+.3*smoothstep(.45,.95,grain(mm*.31+5.)),r1=.02+.26*smoothstep(.4,.9,grain(mm*.37+11.)),fleck=b>0.?smoothstep(r0,r0-.09,cells(mm*.42+1.).x)*b:0.,iron=b>0.?smoothstep(r1,r1-.08,cells(mm*.75+9.).x)*b:0.;
-    vec3 blue=mix(vec3(.008,.03,.05),vec3(.02,.1,.125),smoothstep(.25,.62,thick));blue=mix(blue,vec3(.14,.27,.25),smoothstep(.6,.86,thick*.75+fine0*.25)*.6);
-    vec3 clay=vec3(.36,.2,.105)*(.72+.4*cloud+.24*grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02)))*(1.-.5*exp(min(over,0.)/.9))*(1.-.5*iron);
-    diffuseColor.rgb=mix(clay,mix(blue,mix(vec3(.12,.05,.02),vec3(.3,.15,.05),run0),thin)*(1.-.7*iron)+vec3(.12,.16,.13)*fleck*.42,glazed);
-    even=.97;relief=grain(mm*.055)*1.5*a+run0*.12*a+iron*.004*c+glazed*.5+bead*.45+(1.-glazed)*(grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02))*.07*b+grain(mm*5.)*.012*c);shade=1.;slick=(.92-.25*thin)*glazed;rub=(1.-glazed)*.2;`,
+  // Somebody painted this bowl for Christmas: fir trees, stars and hearts, cream and red on green, under a thick glaze. Lip and inside are cream, and the foot is bare clay.
+  // vUv goes once round the bowl and along its outline, from under the foot up the wall and over the lip to the middle of the inside. See BOWL in blender/world.py.
+  bowl: `vec2 at0=vec2(vUv.x*28.,(1.-vUv.y)*323.7);float way=at0.y,px=max(length(fwidth(mm)),.004),a=seen(px*.4),c=seen(px*4.),edge0=max(.1,px*.6),cloud=grain(mm*.05+3.),hand=grain(mm*.3)-.5+.22*(grain(mm*1.3)-.5);
+    vec2 p0=vec2((fract(at0.x)-.5)*length(mm.xz-vec2(-672.5,201.9))*.2244,way-98.);float kind0=mod(floor(at0.x),4.),cream=9.,red=9.;
+    if(abs(p0.y)<24.){vec2 q=abs(p0);
+      if(kind0<.5){cream=min(min(max(q.x*.832+(p0.y-15.)*.555,5.6-p0.y),max(q.x*.804+(p0.y-9.4)*.594,-2.4-p0.y)),min(max(q.x*.776+(p0.y-2.6)*.631,-10.9-p0.y),max(q.x-1.7,max(-14.6-p0.y,p0.y+10.))));
+        red=min(min(length(p0-vec2(.4,7.6)),length(p0-vec2(-3.2,.2))),min(min(length(p0-vec2(3.,1.4)),length(p0-vec2(5.6,-7.6))),min(length(p0-vec2(-5.4,-8.)),length(p0-vec2(-.2,-5.6)))))-1.25;cream=max(cream,.55-red);}
+      else if(kind0>1.5&&kind0<2.5){vec2 h=(vec2(q.x,p0.y+10.5))/20.;float d=h.x+h.y>1.?length(h-vec2(.25,.75))-.35355:sqrt(min(dot(h-vec2(0.,1.),h-vec2(0.,1.)),dot(h-.5*max(h.x+h.y,0.),h-.5*max(h.x+h.y,0.))))*sign(h.x-h.y);red=d*20.;cream=abs(red-1.5)-.55;}
+      else{if(q.y>q.x)q=q.yx;cream=max(max(q.y-5.35,(q.x-q.y-7.57)*.7071),max(.5-q.y,.5-(q.x-q.y)*.7071));red=length(p0)-1.5;cream=max(cream,.5-red);}
+      vec2 e=vec2(abs(p0.x)-length(mm.xz-vec2(-672.5,201.9))*.1122,p0.y);red=min(red,length(e)-1.5);cream=min(cream,min(length(e-vec2(0.,5.2)),length(e+vec2(0.,5.2)))-1.);
+      cream=min(cream,min(abs(abs(p0.y)-20.4)-.95,abs(abs(p0.y)-23.)-.32));}
+    float lip=way-128.6-hand*.8,glazed=smoothstep(-edge0,edge0,way-18.-3.*grain(vec2(at0.x*.45,1.))-1.4*grain(vec2(at0.x*1.6,5.))),paint=smoothstep(edge0,-edge0,cream+hand*.42),dab=smoothstep(edge0,-edge0,red+hand*.42),pale=smoothstep(-edge0,edge0,lip);
+    vec3 green=mix(vec3(.011,.058,.052),vec3(.018,.092,.078),smoothstep(.3,.7,cloud)),white0=vec3(.6,.53,.38)*(.9+.2*cloud),clay=vec3(.36,.2,.105)*(.72+.4*cloud+.24*grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02)));
+    diffuseColor.rgb=mix(clay,mix(mix(mix(green,white0*(.88+.3*hand),paint*.96),vec3(.4,.028,.022)*(1.+.5*hand),dab),white0,pale),glazed);
+    relief=glazed*.5+(paint+dab)*.09*a+(1.-glazed)*(grain(vec3(mm.x*.02,mm.y*1.3,mm.z*.02))*.07*a+grain(mm*5.)*.012*c);shade=1.;slick=.92*glazed;rub=(1.-glazed)*.5;`,
   crumb: `float px=length(fwidth(mm)),a=seen(px*1.7),b=seen(px*5.),n=grain(mm*1.7),k=grain(mm*5.);
     relief=n*.07*a+k*.026*b;shade=1.+(n-.5)*.3*a+(k-.5)*.3*b;rub=(k-.5)*.2*b;`,
   // A lemon under its wax: every pore is a dent, and between them it shines.
@@ -447,14 +453,16 @@ const pressed = `{ vec3 mm = (cameraPosition - vViewPosition * mat3(viewMatrix))
     float w = folds(mm).x, slope = cos(w) * (.62 + .38 * sin(turnd * 23. + .6)); slope = slope * .34 + .07 * sin(turnd * 211. + mm.y * .12) * seen(px * 2.2);
     vec2 out2 = normalize(o); normal = normalize(normal + (viewMatrix * vec4(-out2.y, 0., out2.x, 0.)).xyz * slope * low * seen(px * .95)); }`
 
-const OWN = {label: 'label', 'box paper': 'card', strike: 'striker', splint: 'splint', tin: 'tin', carrot_cake: 'cake', wooden_cutting_board: 'board', wooden_bowl_01: 'bowl', sugar: 'sugar', book_encyclopedia_set_01_cover: 'leather', book_encyclopedia_set_01_paper: 'paper'}
+const OWN = {label: 'label', 'box paper': 'card', strike: 'striker', splint: 'splint', tin: 'tin', carrot_cake: 'cake', wooden_cutting_board: 'board', bowl: 'bowl', sugar: 'sugar', book_encyclopedia_set_01_cover: 'leather', book_encyclopedia_set_01_paper: 'paper'}
 export const SHARP = /^(china|crust|zest|skin|rind)$/ // these come with a grey picture of their own, see FINE in phone.js
 export const kind = name => OWN[name] || (/table wood/.test(name) ? 'table' : /crumbs/.test(name) ? 'crumb' : /cutting|bowl|spoon|shelves|floor/.test(name) ? 'wood' : /croissant/.test(name) ? 'crust' : /cake/.test(name) ? 'crumb' : /apple/.test(name) ? 'skin' : /pomegranate/.test(name) ? 'rind' : /lemon/.test(name) ? 'zest' : /kiwi/.test(name) ? 'peel' : /tea_set/.test(name) ? 'china' : /vase|jug|pot_enamel/.test(name) ? 'glaze' : 'plain')
 
 // Static surfaces: the atlas already holds sky and bounce light, so the
 // environment only supplies reflections, dimmed where the bake is dark.
 export function baked(material, atlas, range) {
-  const wax = /^wax/.test(material.name), surface = kind(material.name), sharp = SHARP.test(surface), drawn = /^(card|striker|splint|tin|sugar)$/.test(surface), close = drawn || !!material.map
+  const wax = /^wax/.test(material.name), surface = kind(material.name), sharp = SHARP.test(surface), drawn = /^(card|striker|splint|tin|sugar|bowl)$/.test(surface), close = drawn || !!material.map
+  // The edges of the pages are thinner than a dot of the light maps, so they take the mean of what is around them. Otherwise they show nothing but blocks.
+  const look = map => surface === 'paper' ? `broad(${map}, vLightMapUv)` : `texture2D(${map}, vLightMapUv)`
   if (drawn) material.defines = {...material.defines, USE_UV: ''}
   if (material.name === 'plaster') material.color.multiply(new T.Color(.6, .72, 1.1)) // yellow plaster turns olive in moonlight
   if (surface === 'tin') { material.metalness = .74; material.color.setRGB(.86, .87, .9) }
@@ -465,7 +473,7 @@ export function baked(material, atlas, range) {
     const round = /^(china|skin|rind|zest|bowl)$/.test(surface)
     // A cup is made of flat pieces, and the piece that turns away from the flame would cast a hard shadow on itself. So it looks for its shadow a millimetre further out.
     if (round) shader.vertexShader = shader.vertexShader.replace('#include <shadowmap_vertex>', T.ShaderChunk.shadowmap_vertex.replace('pointLightShadows[ i ].shadowNormalBias', '.0012'))
-    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}${surface === 'china' ? '#define CHINA\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}${surface === 'china' ? '#define CHINA\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;${surface === 'paper' ? 'vec4 broad(sampler2D m,vec2 uv){vec4 s=vec4(0.);for(int k=0;k<8;k++){float t=float(k)*2.4;s+=textureLod(m,uv+vec2(cos(t),sin(t))*sqrt(float(k)+.5)*2.2/vec2(textureSize(m,0)),1.6);}return s*.125;}\n' : ''}uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       ${surface === 'table' ? '' : `if (cutaway.w > 0.) { vec3 p = -vViewPosition; float t = dot(p, cutaway.xyz) / dot(cutaway.xyz, cutaway.xyz);
         float open = length(p - cutaway.xyz * t) / (cutaway.w * min(1., (1. - t) * 4.));
         if (t < .94 && smoothstep(1.2, .5, open) > fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))))) discard; }`}`)
@@ -485,14 +493,14 @@ export function baked(material, atlas, range) {
         float face = 1. - max(dot(v, up), 0.), bright = .05 + .95 * face * face * face * face * face; if (t > 0.) totalEmissiveRadiance += vec3(1., .7, .32) * 9. * tea[i] * bright * clear * smoothstep(0., .12, y) * smoothstep(1.05, .5, y) * smoothstep(.0026, .0011, off / (.35 + .65 * smoothstep(1.1, .3, y))); }` : ''}`)
       // Plus, where three.js has minus: vViewPosition points from the surface to the eye, so both tangents are negated.
       .replace('#include <normal_fragment_maps>', `${surface === 'table' ? T.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv ).xyz', 'along( normalMap, vNormalMapUv )') : /^(peel|zest|crust)$/.test(surface) ? T.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv ).xyz', `texture2D( normalMap, vNormalMapUv, ${surface === 'crust' ? '1.' : '1.9'} ).xyz`) : '#include <normal_fragment_maps>'}
-      ${surface === 'table' ? 'normal = normalize(mix(normal, nonPerturbedNormal, wet.y * .97));' : /^(board|bowl|cake|leather|skin|rind|china|zest)$/.test(surface) ? 'normal = normalize(mix(normal, nonPerturbedNormal, even));' : ''}
+      ${surface === 'table' ? 'normal = normalize(mix(normal, nonPerturbedNormal, wet.y * .97));' : /^(board|cake|leather|skin|rind|china|zest)$/.test(surface) ? 'normal = normalize(mix(normal, nonPerturbedNormal, even));' : ''}
       ${surface === 'tin' ? pressed : ''}
       ${close ? `{ vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         // Where two kinds of surface meet, the height jumps from one pixel to the next. No slope is steeper than about fifty degrees, so nothing glitters along an edge.
         vec2 rise = vec2(dFdx(relief), dFdy(relief)), most = vec2(length(px), length(py)) * 1200.; rise = clamp(rise, -most, most);
         normal = normalize(abs(det) * normal + sign(det) * (rise.x * r1 + rise.y * r2) * .001); }` : ''}`)
       .replace('#include <lights_fragment_maps>', T.ShaderChunk.lights_fragment_maps
-        .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '').replace('vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );', `vec4 lightMapTexel = texture2D( lightMap, vLightMapUv ); lightMapTexel.rgb *= lightMapTexel.rgb * vec3(${NIGHT.join()}); // stored as its square root, see tools/lights.py${surface === 'table' ? '' : `
+        .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '').replace('vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );', `vec4 lightMapTexel = ${look('lightMap')}; lightMapTexel.rgb *= lightMapTexel.rgb * vec3(${NIGHT.join()}); // stored as its square root, see tools/lights.py${surface === 'table' ? '' : `
         { float own = dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)), dim = own * ${range.toFixed(4)}; ${surface === 'china'
           // China is many small patches on the light map. A patch must not look at its neighbours there, or the foot of a cup shows them as steps.
           ? `lightMapTexel.rgb = mix(vec3(.8, 1.02, 1.3) * fill * ${(.62 / range).toFixed(4)}, lightMapTexel.rgb, smoothstep(fill * .5, fill * 2.6, dim));`
@@ -505,7 +513,7 @@ export function baked(material, atlas, range) {
       vec3 spot = cameraPosition - vViewPosition * mat3(viewMatrix), wn = nonPerturbedNormal * mat3(viewMatrix), bent = geometryNormal * mat3(viewMatrix);
       {
         // Each tea light: its baked light, bent by the relief of the surface, and for the nearest one the live shadow of whoever stands in it.
-        vec3 burn = texture2D(candles, vLightMapUv).rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : surface === 'sugar' ? ' burn *= .42; // sugar beside a candle is the brightest thing there is, but it is not a lamp' : ''}
+        vec3 burn = ${look('candles')}.rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : surface === 'sugar' ? ' burn *= .42; // sugar beside a candle is the brightest thing there is, but it is not a lamp' : ''}
         for (int i = 0; i < 3; i++) if (candle[i] > 0.) {
           vec3 l = teaAt[i] - spot; float d2 = dot(l, l); l /= sqrt(d2); float flatly = dot(wn, l);
           if (flatly > .01) burn[i] *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85);
@@ -515,8 +523,8 @@ export function baked(material, atlas, range) {
           #endif
         }
         // The tall candles by the window: three flames, close together, so one direction does for all of them.
-        float high = texture2D(tall, vLightMapUv).r; high *= high; high *= high; { vec3 l = normalize(tallAt[0] - spot); float flatly = dot(wn, l); if (flatly > .01) high *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85); }
-        vec3 bulbs = texture2D(fairy, vLightMapUv).rgb; irradiance += (burn.x + burn.y + burn.z + high * tallGlow) * warm + bulbs * bulbs * fairyGlow;
+        float high = ${look('tall')}.r; high *= high; high *= high; { vec3 l = normalize(tallAt[0] - spot); float flatly = dot(wn, l); if (flatly > .01) high *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85); }
+        vec3 bulbs = ${look('fairy')}.rgb; irradiance += (burn.x + burn.y + burn.z + high * tallGlow) * warm + bulbs * bulbs * fairyGlow;
         ${surface === 'table' ? '' : 'irradiance += PI * atLens(cameraPosition - spot, bent);'}
         // The far lamps are too weak for shadows of their own. Where the night does not get in, they do not either.
         float nook = clamp(dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)) * ${(range * 7).toFixed(4)}, .3, 1.);

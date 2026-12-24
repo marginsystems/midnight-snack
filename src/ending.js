@@ -1,39 +1,93 @@
-// The night is over. The lens goes up and back, over whatever stands on the table, until all of it is in the picture.
+// The night is over. The lens leaves whoever lit the last candle, goes round them and comes to rest low over the table. From there one sees them, the
+// flame and the spider side by side: all it ever wanted was to get warm.
 import * as T from 'three'
+import {wrap} from './guard.js'
 const V = T.Vector3, {clamp, lerp, smoothstep, smootherstep} = T.MathUtils
-const LAST = {wide: {at: new V(.15, .27, .82), to: new V(.055, .135, -.1), fov: 54}, tall: {at: new V(.06, .4, .95), to: new V(-.02, .1, -.1), fov: 74}} // where it ends, on a wide and on a tall screen
-const HOLD = .55, LONG = 4.6 // first it stays with whoever lit the candle, then it takes this long, s
-const ROOM = .075, SKIN = .0085, STEPS = 30 // this far from everything there is nothing to complain about, and nearer than that the lens cuts things open, m
+// From where all three can be seen, for every candle: the angle round it, how high, and how good it looks from there. Behind them stands the tree,
+// a pile of books or a window.
+const VIEWS = [
+  [[4.65, .06, 1], [4.45, .06, 1], [.3, .055, .9], [1.1, .09, .6], [1.4, .09, .6], [1.8, .09, .6]],
+  [[3.9, .07, 1], [4.15, .07, 1], [3.45, .06, .9], [5.24, .06, .8], [5.5, .07, .7], [2.12, .07, .5]],
+  [[3.7, .07, 1], [3.3, .07, 1], [4.2, .07, .9], [2.6, .07, .9], [1.96, .07, .8], [1.31, .06, .7], [.9, .1, .5]]
+]
+const LAST = {wide: {off: .215, fov: 44, aside: [.054, .014], up: .02, lift: 1}, tall: {off: .3, fov: 62, aside: [0, 0], up: -.03, lift: 1.7}} // how far off it stops. On a wide screen the words stand on the left, on a tall one below
+const WORDS = [6.8, 9.2] // when it makes room for them, s
+const EIGHT = Array.from({length: 8}, (_, i) => i * Math.PI / 4)
+const SEAT = .066, LEGS = .036, SEATS = 24 // the spider sits this far from the flame and needs so much room, m
+const HOLD = .45, LONG = 3.9 // first it stays with whoever lit the candle, then it takes this long, s
+const ROOM = .06, SKIN = .0085, STEPS = 30 // this far from everything there is nothing to complain about, and nearer than that the lens cuts things open, m
 // Ways to try: how far it goes up, back and sideways first, and from which side and how high it comes to its last place.
-const WAYS = [], GOOD = .5, ways = (starts, ups) => { for (const [out, aside] of starts) for (const up of ups) for (const side of [0, -.18, .18]) for (const lift of [.02, .14, .28]) WAYS.push({up, out, aside, side, lift}) }
-ways([[.02, 0], [.14, 0], [-.12, 0], [0, .13], [0, -.13], [-.09, .09], [-.09, -.09], [.1, .1], [.1, -.1]], [.03, .07, .14, .24])
+const WAYS = [], GOOD = .5, ways = (starts, ups) => { for (const [out, aside] of starts) for (const up of ups) for (const side of [0, -.07, .07, -.15, .15]) for (const lift of [0, .05, .12]) WAYS.push({up, out, aside, side, lift}) }
+ways([[.02, 0], [.09, 0], [0, .08], [0, -.08], [.07, .07], [.07, -.07], [-.09, .07], [-.09, -.07]], [.015, .06, .13])
 ways([[-.2, 0], [-.15, .06], [-.15, -.06], [-.2, .12], [-.2, -.12]], [0, .012]) // out from under a book: flat, and forward
-export function createEnding(camera, bvh, cam) {
-  const from = new V(), ahead = new V(), last = new V(), aim = new V(), a = new V(), b = new V(), at = new V(), was = new V(), dir = new V(), back = new V(), across = new V(), right = new V(), who = new V(), ray = new T.Ray(), wall = {}
-  let next = 0, best = null, least = 1e9, fov = 47, near = .06, far = .2, open = .85, push = 0
+export function createEnding(camera, bvh, cam, flames) {
+  const from = new V(), ahead = new V(), last = new V(), aim = new V(), a = new V(), b = new V(), at = new V(), was = new V(), dir = new V(), back = new V(), across = new V(), right = new V(), aside = new V(), who = new V(), ray = new T.Ray(), wall = {}
+  let next = 0, best = null, least = 1e9, fov = 47, near = .06, far = .2, open = .85, push = 0, end = LAST.wide, slide = 0
+  // Round every flame: where is there room for eight legs, and nothing overhead?
+  const bare = (x, z, from = .038) => { ray.origin.set(x, from, z); ray.direction.set(0, -1, 0); const h = bvh.raycastFirst(ray, T.DoubleSide); return !h || h.point.y < .004 }
+  const wide = (p, y, need) => EIGHT.every(w => { ray.origin.copy(p).setY(y); ray.direction.set(Math.sin(w), 0, Math.cos(w)); const h = bvh.raycastFirst(ray, T.DoubleSide); return !h || h.distance > need })
+  // Low things such as the rim of a plate are found from above, tall ones from the side. What hangs higher than a spider is in nobody's way.
+  const roomy = (p, need) => Math.abs(p.x) < .79 && Math.abs(p.z) < .43 && bare(p.x, p.z) && wide(p, .018, need) && wide(p, .03, need) && EIGHT.every(w => bare(p.x + Math.sin(w) * need, p.z + Math.cos(w) * need))
+  const seats = flames.map(f => Array.from({length: SEATS}, (_, i) => { const w = i / SEATS * Math.PI * 2; return {w, at: new V(f.x + Math.sin(w) * SEAT, 0, f.z + Math.cos(w) * SEAT)} }).filter(p => roomy(p.at, LEGS) && bare(p.at.x, p.at.z, .5)))
+  // Where can it walk round the flame, and where does something stand in its way?
+  const free = flames.map(f => Array.from({length: SEATS}, (_, i) => { const w = i / SEATS * Math.PI * 2; at.set(f.x + Math.sin(w) * .14, 0, f.z + Math.cos(w) * .14); return roomy(at, .026) }))
+  const hurdles = (i, w, by) => { let n = 0; for (let k = .13; k < Math.abs(by); k += .26) if (!free[i][((Math.round((w + Math.sign(by) * k) / Math.PI / 2 * SEATS) % SEATS) + SEATS) % SEATS]) n++; return n }
+  // What can be seen of them from where the lens will be? A matchbox is taller than a spider.
+  const views = flames.map((f, i) => VIEWS[i].map(([w, up, good]) => { at.set(f.x + Math.sin(w) * LAST.wide.off, up, f.z + Math.cos(w) * LAST.wide.off); return {w, up, good, seats: seats[i].filter(p => [.012, .024].every(y => !blocked(at, a.copy(p.at).setY(y))))} }))
   const bend = ({up, out, aside, side, lift}) => { a.copy(from).addScaledVector(back, out).addScaledVector(right, aside); a.y += up; b.copy(last).addScaledVector(across, side).addScaledVector(dir.subVectors(from, last).setY(0), .3); b.y += lift }
   const along = (k, to) => { const u = 1 - k; return to.copy(from).multiplyScalar(u * u * u).addScaledVector(a, 3 * u * u * k).addScaledVector(b, 3 * u * k * k).addScaledVector(last, k * k * k) }
-  const blocked = (p, q) => { ray.origin.copy(p); ray.direction.subVectors(q, p); const l = ray.direction.length(); if (l < 1e-6) return false; ray.direction.divideScalar(l); const h = bvh.raycastFirst(ray, T.DoubleSide); return !!h && h.distance < l }
-  // How bad is this way? Through something is worst, close to something is bad, and so is losing sight of the one with the match.
+  function blocked(p, q) { ray.origin.copy(p); ray.direction.subVectors(q, p); const l = ray.direction.length(); if (l < 1e-6) return false; ray.direction.divideScalar(l); const h = bvh.raycastFirst(ray, T.DoubleSide); return !!h && h.distance < l }
+  // How bad is this way? Through something is worst, close to something is bad, and so is losing sight of the one with the match or bumping into them.
   function judge(way) {
-    bend(way); let bad = way.up * .8 + Math.abs(way.side) * 1.2 + way.lift * .6; was.copy(from)
+    bend(way); let bad = way.up * .8 + Math.abs(way.side) * .5 + way.lift * .8; was.copy(from)
     for (let i = 1; i <= STEPS && bad < least; i++) {
       const k = (i / STEPS) ** 1.4, room = lerp(.018, ROOM, smoothstep(k, 0, .3)); along(k, at); if (blocked(was, at)) bad += 8
-      const h = bvh.closestPointToPoint(at, wall, 0, room); if (h) bad += 3 * (1 - h.distance / room) ** 2 + (h.distance < SKIN ? 2 : 0); if (k < .62 && blocked(at, who)) bad += .3; was.copy(at)
+      const h = bvh.closestPointToPoint(at, wall, 0, room), d = at.distanceTo(who), steep = (at.y - who.y) / Math.max(.02, Math.hypot(at.x - who.x, at.z - who.z)); if (h) bad += 3 * (1 - h.distance / room) ** 2 + (h.distance < SKIN ? 2 : 0); if (d < .06) bad += (1 - d / .06) * .6; if (steep > .7) bad += Math.min(1, steep - .7) * .5; /* from above there is nothing but table */ if (blocked(at, who)) bad += .2; was.copy(at)
     }
     if (bad < least) { least = bad; best = way }
   }
+  // Is something as large as the spider out of the picture altogether?
+  function unseen(p) { camera.getWorldDirection(dir).setY(0).normalize(); a.subVectors(p, camera.position).setY(0); const deep = a.dot(dir), off = Math.abs(a.x * dir.z - a.z * dir.x); return off > Math.max(0, deep) * Math.tan(camera.fov * Math.PI / 360) * camera.aspect + .05 || deep < -.06 }
+  // A view from which whoever lit the candle stands beside it, and a place for the spider on the other side of the flame, not too far round.
+  function choose(hero, i, beast) {
+    const f = flames[i], hidden = unseen(beast), angle = p => Math.atan2(p.x - f.x, p.z - f.z), h = angle(hero.pos), s = angle(beast), l = angle(camera.position), ways = known.get(end)[i]; let view = views[i][0], seat = null, door = null, way = null, most = -99
+    for (const [j, v] of views[i].entries()) for (const [k, p] of v.seats.entries()) {
+      const off = wrap(h - v.w), other = -wrap(p.w - v.w) * (Math.sign(off) || 1); if (other < .6 || other > 2.1) continue
+      way = ways[j][k].find(d => past(d, p.at, hero.pos) > .052); const by = round(s, p.w, h), easy = hidden && way
+      const good = v.good - 1.1 * Math.max(0, .8 - Math.abs(off), Math.abs(off) - 1.7) - .5 * Math.abs(other - .8) - (easy ? .03 : .16) * Math.abs(by) - (easy ? 0 : .2) * hurdles(i, s, by) - .16 * Math.abs(wrap(v.w - l)) + (way ? .3 : 0); if (good > most) { most = good; view = v; seat = p; door = way }
+    }
+    return {view, seat: seat ? seat.at : beast, door}
+  }
+  // The way home can be blocked by a cake. So there are others: from beside the lens, where nobody can see it, with a clear run to its seat.
+  function doors(w, seat, f, end, aspect) {
+    const sx = Math.cos(w), sz = -Math.sin(w), own = Math.sign((seat.x - f.x) * sx + (seat.z - f.z) * sz) || 1, half = Math.tan(end.fov * Math.PI / 360) * aspect, x = f.x + Math.sin(w) * end.off, z = f.z + Math.cos(w) * end.off, found = []
+    sides: for (const side of [own, -own]) for (const more of [.055, .08, .11]) for (const deep of [.07, .1, .04, .13]) {
+      const p = new V(x - Math.sin(w) * deep + sx * side * (deep * half + more), 0, z - Math.cos(w) * deep + sz * side * (deep * half + more)), l = p.distanceTo(seat), dx = (seat.x - p.x) / l, dz = (seat.z - p.z) / l
+      if (!roomy(p, .03) || [0, .024, -.024].some(k => blocked(a.set(p.x + dz * k, .02, p.z - dx * k), b.set(seat.x + dz * k, .02, seat.z - dx * k)))) continue
+      let run = .016; while (run < l && [0, .024, -.024].every(k => bare(p.x + dx * run + dz * k, p.z + dz * run - dx * k))) run += .016; if (run >= l) { found.push(p); continue sides }
+    }
+    return found
+  }
+  // How close does somebody who runs from p to q come to r?
+  const past = (p, q, r) => { const x = q.x - p.x, z = q.z - p.z, t = clamp(((r.x - p.x) * x + (r.z - p.z) * z) / (x * x + z * z || 1), 0, 1); return Math.hypot(p.x + x * t - r.x, p.z + z * t - r.z) }
+  const known = new Map(), shape = () => { const tall = camera.aspect < .9, end = tall ? LAST.tall : LAST.wide; if (!known.has(end)) known.set(end, views.map((list, i) => list.map(v => v.seats.map(p => doors(v.w, p.at, flames[i], end, tall ? .56 : 1.78))))); return end } // sixteen to nine, either way up
+  shape()
   return {
     get way() { return {best, least, next} },
-    begin(hero) {
-      const tall = camera.aspect < .9 ? LAST.tall : LAST.wide; from.copy(camera.position); camera.getWorldDirection(dir); ahead.copy(from).addScaledVector(dir, from.distanceTo(hero.chest)); back.copy(dir).setY(0).normalize().negate(); right.set(back.z, 0, -back.x); last.copy(tall.at); aim.copy(tall.to); this.fov = tall.fov
-      across.subVectors(last, from).setY(0).normalize(); across.set(-across.z, 0, across.x); who.copy(hero.pos); who.y += .016; fov = camera.fov; near = cam.near; far = cam.back; open = cam.open; next = 0; best = null; least = 1e9; push = 0
+    unseen,
+    // hero lit candle number i. Says where the spider, which is at `beast` now, is going to sit, and where it may come from when its way is blocked.
+    begin(hero, i, beast) {
+      end = shape(); const f = flames[i], {view: {w, up}, seat, door} = choose(hero, i, beast); from.copy(camera.position); camera.getWorldDirection(dir); ahead.copy(from).addScaledVector(dir, from.distanceTo(hero.chest)); back.copy(dir).setY(0).normalize().negate(); right.set(back.z, 0, -back.x)
+      aside.set(Math.cos(w), 0, -Math.sin(w)); last.set(f.x + Math.sin(w) * end.off, up * end.lift, f.z + Math.cos(w) * end.off); aim.set(f.x, .012 + end.up, f.z); slide = end.aside[(seat.x - f.x) * aside.x + (seat.z - f.z) * aside.z < 0 ? 0 : 1]
+      across.subVectors(last, from).setY(0).normalize(); across.set(-across.z, 0, across.x); who.copy(hero.pos); who.y += .016; fov = camera.fov; near = cam.near; far = cam.back; open = cam.open; next = 0; best = null; least = 1e9; push = 0; return {seat, door}
     },
     step(t, time, beast) {
-      while (next < WAYS.length * Math.min(1, t / HOLD + .04) && (least > GOOD || next < 36)) judge(WAYS[next++]) // a few per picture, and done before it sets off
-      const x = clamp((t - HOLD) / LONG, 0, 1), k = smoothstep(x, 0, 1); bend(best); along(k, at)
+      while (next < WAYS.length * Math.min(1, t / HOLD + .04) && (least > GOOD || next < 45)) judge(WAYS[next++]) // a few per picture, and done before it sets off
+      const x = clamp((t - HOLD) / LONG, 0, 1), k = smoothstep(x, 0, 1), rest = Math.max(0, t - HOLD - LONG); bend(best); along(k, at).addScaledVector(aside, .009 * (1 - Math.cos(rest * .23))) // it never quite stands still
       if (beast) { dir.subVectors(at, beast); const d = dir.length(); push = Math.max(push * .94, clamp(1 - d / .075, 0, 1)); if (d > 1e-5) at.addScaledVector(dir.setY(Math.abs(dir.y) + .02).normalize(), push * .05) }
-      const g = smootherstep(k, .06, .96); dir.lerpVectors(ahead, aim, g); cam.shot(at, dir, lerp(fov, this.fov, g), lerp(near, at.distanceTo(aim) * .45, g), lerp(far, 2.4, g), lerp(open, .4, g), 0, time)
+      const g = smootherstep(k, .02, .94); dir.lerpVectors(ahead, aim, g).addScaledVector(aside, -slide * smootherstep(t, ...WORDS)); const d = at.distanceTo(aim); cam.shot(at, dir, lerp(fov, end.fov, g), lerp(near, d * .45, g), lerp(far, d * 5, g), lerp(open, .55, g), 0, time)
     }
   }
 }
+// From angle a to angle b round a flame, on the side where nobody stands (at angle c).
+export function round(a, b, c) { const all = Math.PI * 2, on = x => (x % all + all) % all, to = on(b - a); return on(c - a) < to ? to - all : to }

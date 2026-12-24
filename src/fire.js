@@ -102,7 +102,7 @@ export function createFires(scene, level) {
   // Three tall candles stand by the window. With every tea light one of them begins to burn too, as if it were nothing.
   const talls = level.tall.map((p, i) => { fires.tallAt.value[i].set(...p); const flame = createFlame(scene, .034, .0125); flame.at.set(p[0], p[1] - .0022, p[2]); return {of: [2, 0, 1][i], level: 0, flame} })
   const wobble = (t, s) => Math.sin(t * 9.1 + s) * .035 + Math.sin(t * 23.7 + s * 2.3) * .03 + Math.sin(t * 5.3 + s * 4.1) * .04 + Math.sin(t * 41 + s) * .015
-  const order = [0, 1, 2]; let fairy = 0, wanted = 0
+  const order = [0, 1, 2], over = new V(); let fairy = 0, wanted = 0
   return {
     match, taper, teas, get fairy() { return fairy }, set fairy(v) { wanted = v },
     light(i) { const t = teas[i]; if (t.on) return false; t.on = true; t.since = 0; t.flame.kick(16); return true },
@@ -120,6 +120,8 @@ export function createFires(scene, level) {
       }); fires.tallGlow.value = high * TALL * level.light.tall * Math.PI
       order.sort((a, b) => (teas[b].on - teas[a].on) || teas[a].at.distanceToSquared(near) - teas[b].at.distanceToSquared(near))
       ;[taper, ...rest].forEach((l, k) => { const t = teas[order[k]]; l.position.copy(t.at); l.position.x += wobble(time * .7, 3) * .006; l.position.z += wobble(time * .8, 5) * .006; l.intensity = fires.candle.value.getComponent(order[k]) })
+      // With the string of bulbs on nobody needs the light of the farthest candle. It hangs over the lens instead, or whoever sits before the flame would be a dark shape.
+      if (fairy > .001) { const l = rest[rest.length - 1], k = smoothstep(fairy, 0, .9); l.position.lerp(over.copy(camera.position).lerp(near, .2).setY(.12), k); l.intensity = lerp(l.intensity, .032, k) }
       fires.nearest.value.set(0, 0, 0).setComponent(order[0], teas[order[0]].on ? 1 : 0)
       match.intensity = burning * .0125 * (1 + wobble(time * 1.3, 1) * 1.1); match.position.x += wobble(time, 11) * .004; match.position.z += wobble(time, 13) * .004; match.position.y += wobble(time * 1.1, 17) * .003
       mixProbes(teas.map(t => t.level), fairy * 2.8, talls.reduce((s, t) => s + t.level, 0) / 3 * TALL)

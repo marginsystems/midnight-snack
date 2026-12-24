@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
-![A tiny figure in a nightcap and a fur-trimmed red cape holds up a burning match. A giant, furry jumping spider leaps at them from behind a teacup](docs/leap.jpg)
+![A giant, furry jumping spider comes down over a tiny figure in a nightcap and a fur-trimmed red cape, who holds out a burning match. Behind them lies a stack of old books: Running Away, How to Be Small, Spiders](docs/leap.jpg)
 
 In [Spider Simulator](https://github.com/marginsystems/spider-simulator) you were the spider. Tonight you are the snack.
 
@@ -40,7 +40,7 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 - When it raises its front legs, it is about to pounce. Roll.
 - Two bites and you are breakfast.
 
-![The whole kitchen table with all the lights on: books, cake, croissant, tea set, and in front of the books a candle with a tiny figure in red beside it](docs/kitchen.jpg)
+![The whole kitchen table with all the lights on: books, cake, croissant, tea set, a painted bowl, and in the middle, very small, the spider and somebody in red](docs/kitchen.jpg)
 
 ## Inside the game
 
@@ -50,15 +50,17 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | A match that lights the room | [One live point light](src/fire.js) with real shadows, a flame drawn in a shader, and a stick that chars as it burns. |
 | Candles | The baked glow fades in with the flame, and [the wax](src/light.js) glows from the wick outwards, melts and mirrors it. A second live light draws [only the shadows of things that move](src/lens.js). |
 | Light in the air | [Fog marched through the moon's and the match's shadow maps](src/lens.js), so beams have edges, with [drifting noise](src/mist.js) in it. |
-| The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a kettle under the cooker hood, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
+| The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a kettle under the cooker hood, a lamp between the jam jars, a second window with snow in its corners. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
 | Wood | [Growth rings, pores and wear](src/light.js), worked out in millimetres. The table is walnut, and the cake stands on a board of its own. |
-| Pottery | China has soft shadows and mirrors the flame. The fruit bowl is [glazed stoneware](src/light.js): the glaze runs, pools, breaks brown over the lip and stops in a thick bead above the bare foot. |
+| Pottery | China has soft shadows and mirrors the flame. Somebody [painted the fruit bowl](src/light.js) for Christmas: fir trees, stars and hearts, each a formula instead of a picture, so a brush stroke stays sharp however close you get. |
 | Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
 | Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. Whoever runs away has it right behind them. |
 | Somebody who knows they are hunted | They [keep their eyes on it](src/guard.js), bend their knees, hold the match between them and it, and look over their shoulder while they run. All of it is added to ordinary walking and running clips. |
 | A face you can always see | When the spider is in front of you, [the lens swings round](src/camera.js) until both eyes are clear of your back. Your steering does not turn with it. |
-| Up and away | When the third candle burns, the lens [looks for a free way](src/ending.js) over books, cake and candlesticks, and does not stop until the whole table is in the picture. |
+| The last candle | The lens [looks for a free way](src/ending.js) round the flame, low over the table and clear of books, cake and candlesticks. What the spider does then is worth staying for. |
+| Shadows all round | A flame draws its shadows into six pictures. [Fur says how many of its strands are in each](src/hair.js), the hero is one single shape there, and only the crumbs near the flame go in. |
+| Fur from afar | A strand is thinner than a pixel there, so [fewer of them are drawn, and each covers more](src/hair.js). |
 | Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. As soon as the real eyes are large enough to be seen, they are gone. |
 | The red cape | [Cloth in 221 points](src/cape.js), held at the shoulders, pushed out by the body, and lit through by the flame. |
 | The nightcap, the collar and the hem | [Knitted rows and real strands of wool](src/nightcap.js). The tip hangs on a few links and swings behind whatever the head does. |
@@ -84,7 +86,7 @@ Then open `http://localhost:5231`.
 
 `npm test` checks the rules and the files. `npm run build` writes a static site to `dist/`, and `npm run check` opens it in a real browser, plays a little and fails on any error. `node tools/film.mjs media/film.mp4` records the trailer frame by frame.
 
-The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36` and `blender -b -P blender/tall.py -- 3072 256`, `node tools/pack.mjs`, `node tools/split.mjs` and `tools/lights.py`.
+The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36` and `blender -b -P blender/tall.py -- 3072 256`, `node tools/pack.mjs`, `node tools/split.mjs` and `tools/lights.py`. After a change to the fruit bowl alone, [`blender/bowl.py`](blender/bowl.py) bakes only its patch of the light.
 
 ## License
 

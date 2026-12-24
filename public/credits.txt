@@ -3,13 +3,13 @@ Code: MIT, https://github.com/marginsystems/midnight-snack
 
 Scanned props, wood, plaster and the night sky: Poly Haven, CC0 1.0
 https://polyhaven.com/license
-alarm_clock_01, book_encyclopedia_set_01, brass_candleholders, brass_pan_01, carrot_cake, ceramic_vase_02, croissant, food_apple_01, food_kiwi_01, food_pomegranate_01, jug_01, lemon, painted_wooden_shelves, pot_enamel_01, potted_plant_04, standing_picture_frame_01, tea_set_01, vintage_electric_kettle, wall_clock, wicker_basket_01, wooden_bowl_01, wooden_cutting_board, wooden_spoon
+alarm_clock_01, book_encyclopedia_set_01, brass_candleholders, brass_pan_01, carrot_cake, ceramic_vase_02, croissant, food_apple_01, food_kiwi_01, food_pomegranate_01, jug_01, lemon, painted_wooden_shelves, pot_enamel_01, potted_plant_04, tea_set_01, vintage_electric_kettle, wall_clock, wicker_basket_01, wooden_cutting_board, wooden_spoon
 
 The hero's body, clothes and movements: Quaternius, CC0 1.0
 https://quaternius.com
 Universal Base Characters, Modular Character Outfits (Fantasy), Universal Animation Library
 
-The spider, its fur, the cape, the flames, the matches, the matchbox label, the crumbs, the mist and every sound: made in code for this game.
+The spider, its fur, the nightcap and the cape, the painted bowl, the flames, the matches, the matchbox label, the crumbs, the mist and every sound: made in code for this game.
 
 Fonts: Fraunces and Barlow, SIL Open Font License 1.1
 https://github.com/undercasetype/Fraunces

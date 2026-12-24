@@ -4,7 +4,7 @@ import * as T from 'three'
 import {FIRE, field, probeGLSL, turn} from './light.js'
 export {turn}
 
-const SEG = 3
+const SEG = 3, ENOUGH = 1.5, LEAST = .4 // how much of a pixel a hair has to cover before all of them are drawn is 1 / ENOUGH, and this part of them always is
 function strand() {
   const g = new T.InstancedBufferGeometry(), p = [], index = []
   for (let i = 0; i < SEG; i++) p.push(-1, i / SEG, 0, 1, i / SEG, 0)
@@ -48,13 +48,16 @@ void main() {
   // thins out with distance and does not turn into a needle.
   float fine = w, dist = -(viewMatrix * world).z;
   w = max(w, dist * 2. / (projectionMatrix[1][1] * screen.y));
-  vCover = fine / w;`}
+  vCover = fine / w;
+  // Far away most of them only cover a part of a pixel. There some of them are enough, each covering as much more. furMesh() leaves out the same ones.
+  float some = scale > .5 ? 1. : clamp(${ENOUGH} * shape.y * scale * projectionMatrix[1][1] * screen.y / (2. * distance(cameraPosition, modelMatrix[3].xyz)), ${LEAST}, 1.);
+  vCover = min(1., vCover / some);`}
   world.xyz += side * position.x * w * .5;
   vWorld = world.xyz; vTangent = tw; vT = t; vRand = shape.z;
   vNormalW = normalize(mat3(modelMatrix) * normalDir);
   vTint = tint;
   gl_Position = projectionMatrix * viewMatrix * world;
-  ${shadow ? 'if (fract(shape.z * 57.31) > kept) gl_Position = vec4(2., 2., 2., 1.);' : ''}
+  if (fract(shape.z * 57.31) > ${shadow ? 'kept' : 'some'}) gl_Position = vec4(2., 2., 2., 1.);
   ${shadow ? '' : `
   vec3 transformedNormal = normalize(mat3(viewMatrix) * vNormalW);
   vec4 worldPosition = world;
@@ -182,17 +185,22 @@ export function furMesh(geometry) {
   const {look, cast, glow} = materials(), mesh = new T.Mesh(geometry, look)
   mesh.customDepthMaterial = cast; mesh.customDistanceMaterial = glow
   mesh.castShadow = mesh.receiveShadow = true
-  mesh.frustumCulled = false
+  mesh.frustumCulled = false; mesh.renderOrder = 1 // after everything solid: strands on the far side of a body are then behind it already and cost nothing
   const {widest, lots} = geometry.userData, across = new T.Vector3()
   const spot = new T.Vector3()
   mesh.onBeforeShadow = (renderer, object, camera, sun) => {
     if (sun.isPerspectiveCamera) { // one of the six sides of a fire: hairs that side cannot see are not sent
+      if (mesh.userData.kept) { glow.uniforms.from.value.setFromMatrixPosition(sun.matrixWorld); glow.uniformsNeedUpdate = true; geometry.instanceCount = casting(lots, mesh.userData.kept); return } // it has no place of its own, so it says itself how many
       spot.setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(sun.matrixWorldInverse); const thick = across.setFromMatrixColumn(mesh.matrixWorld, 0).length(), wide = thick * 14, seen = -spot.z > -wide && Math.max(Math.abs(spot.x), Math.abs(spot.y)) < -spot.z + wide * 1.5
       glow.uniforms.from.value.setFromMatrixPosition(sun.matrixWorld); glow.uniformsNeedUpdate = true
       geometry.instanceCount = seen ? casting(lots, Math.min(.5, widest * thick * 1.1 * fireSize.value.x / 2.4 / Math.max(.004, spot.length()))) : 0; return
     }
     geometry.instanceCount = casting(lots, widest * across.setFromMatrixColumn(mesh.matrixWorld, 0).length() * 1.1 * sun.projectionMatrix.elements[0] * castSize.value.x / 2.4)
   }
-  mesh.onAfterShadow = () => { geometry.instanceCount = lots.length }
+  mesh.onAfterShadow = mesh.onAfterRender = () => { geometry.instanceCount = lots.length }
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    const thick = across.setFromMatrixColumn(mesh.matrixWorld, 0).length(), far = spot.setFromMatrixPosition(mesh.matrixWorld).distanceTo(across.setFromMatrixPosition(camera.matrixWorld))
+    if (thick < .5) geometry.instanceCount = casting(lots, Math.max(LEAST, Math.min(1, ENOUGH * widest * thick * camera.projectionMatrix.elements[5] * screen.value.y / 2 / far)))
+  }
   return mesh
 }

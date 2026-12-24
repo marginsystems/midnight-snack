@@ -12,7 +12,7 @@ const full = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,
 const passes = []
 const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMaterial({uniforms, vertexShader: full, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false})) - 1]
 const u = value => ({value})
-export const ACTORS = 6 // the layer of everything that moves
+export const ACTORS = 6, SHADE = 8 // the layers of everything that moves, and of what is only there to throw a shadow
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
 export const HAZE = new T.Vector4(.38, .36, .46, .34)
 // The mood of the night. air: what the mist makes of moonlight. gleam: how bright a reflection in bare wood may get, and
@@ -128,7 +128,7 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
         // so it comes from the last picture, which has it blurred already. Varnish draws a lamp out into a long streak.
         if(hit>0.&&(metres(texture2D(depth,open).x)>.5||!met&&ahead)){
           vec4 q=before*vec4(p+reflect(v,normalize(vec3(wave.x,1.,wave.y)))*2.4,1.);vec2 o=q.xy/q.w*.5+.5;float all=0.;hit=0.;
-          if(q.w>0.)for(int k=0;k<7;k++){float y=(float(k)-3.+n1-.5)/3.;vec2 u=past(o+vec2((n2-.5)*(.1-v.y)*pixel.x/pixel.y,y)*rough*2.2,1.8,a+float(k)*2.4),e=smoothstep(vec2(0.),vec2(.07),u)*smoothstep(vec2(0.),vec2(.07),1.-u);float g=exp(-2.2*y*y);all+=g;vec3 l=texture2D(soft,u).rgb;got+=l*min(1.,gleam/max(l.r,max(l.g,max(l.b,.001))))*e.x*e.y*g;}
+          if(q.w>0.)for(int k=0;k<7;k++){float y=(float(k)-3.+n1-.5)/3.;vec2 u=past(o+vec2((n2-.5)*(.1-v.y)*pixel.x/pixel.y,y)*rough*2.2,1.8,a+float(k)*2.4),e=smoothstep(vec2(0.),vec2(.07),u)*smoothstep(vec2(0.),vec2(.07,.24),1.-u);float g=exp(-2.2*y*y);all+=g;vec3 l=texture2D(soft,u).rgb;got+=l*min(1.,gleam/max(l.r,max(l.g,max(l.b,.001))))*e.x*e.y*g;}
           got/=max(all,.001);
         }
         // It fades where the ray itself comes near the edge of the picture, also when something else stands in for what it met.
@@ -221,11 +221,13 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   }
   resize(); addEventListener('resize', resize)
   // The tea light nearest to the action throws live shadows, but only of what moves: the rest is in the bake.
-  const only = new T.Camera(), shadows = renderer.shadowMap.render.bind(renderer.shadowMap); only.layers.set(ACTORS)
+  const only = new T.Camera(), whoever = new T.Camera(), shadows = renderer.shadowMap.render.bind(renderer.shadowMap); only.layers.set(ACTORS)
   renderer.shadowMap.render = (lights, scene, camera) => {
-    const all = renderer.shadowMap.needsUpdate; shadows(lights.filter(l => l !== taper), scene, camera)
+    const all = renderer.shadowMap.needsUpdate, {mask} = camera.layers; whoever.layers.mask = mask | (mask & 1) << SHADE; shadows(lights.filter(l => l !== taper), scene, whoever)
     if (taper.intensity > 0 && lights.includes(taper)) { taper.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadows([taper], scene, only); renderer.shadowMap.needsUpdate = all && renderer.shadowMap.needsUpdate }
   }
+  // A flame throws its shadows into six pictures, and fur and crumbs say for each how many of them are in it. For none of them nothing is handed over.
+  const direct = renderer.renderBufferDirect; renderer.renderBufferDirect = function (eye, from, geometry, material, object, group) { if (geometry.instanceCount !== 0 && object.count !== 0) direct.call(this, eye, from, geometry, material, object, group) }
   const spot = new T.Vector3()
   function render({time, near, far, aperture = 1, speed = 0, fade = 0, exposure = 1, grey = 0, cast = [], mist = 1, wet = 1, cold = 1}) {
     renderer.info.reset(); turn.value = (turn.value + 1) % 32; match.shadow.radius = taper.shadow.radius = turn.value

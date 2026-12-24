@@ -33,6 +33,7 @@ export function createAudio() {
     eaten: () => { for (let i = 0; i < 5; i++) hiss({f0: 1500 - i * 170, d: .05, v: .5, q: 2, t: now() + i * .085}); tone({f: 140, f1: 32, d: 1.1, v: .5, type: 'sawtooth'}) },
     out: () => hiss({f0: 3800, f1: 900, d: .8, v: .16, q: .8, a: .03}),
     pick: () => { tone({f: hz(76), d: .16, v: .09, type: 'triangle'}); hiss({f0: 2600, d: .03, v: .16, q: 2}) },
+    hello: () => { for (let i = 0; i < 7; i++) hiss({f0: 1500 + 250 * (i % 2), d: .018, v: .075, q: 3, t: now() + i * .085}); [[0, 88], [.12, 91], [.34, 88], [.46, 95]].forEach(([t, n]) => tone({f: hz(n), f1: hz(n + .7), d: .13, v: .045, type: 'triangle', t: now() + t})) }, // it drums, as they do
     bulb: n => tone({f: hz([72, 76, 79, 83, 84, 88, 91, 95][n % 8]), d: .8, v: .05, type: 'triangle'}),
     won: () => [60, 64, 67, 71, 72, 76, 79, 84].forEach((n, i) => { tone({f: hz(n), d: 2.6, v: .12, type: 'triangle', t: now() + i * .11}); tone({f: hz(n) * 2, d: 1.2, v: .035, t: now() + i * .11}) })
   }

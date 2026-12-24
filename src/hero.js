@@ -3,6 +3,7 @@
 // long a step is, and only then shrunk to the table.
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {characterMotion, strideContact} from './motion/index.js'
 import {fitClip} from './motion/fit.js'
@@ -11,7 +12,7 @@ import {createMatch} from './fire.js'
 import {createCape} from './cape.js'
 import {createNightcap} from './nightcap.js'
 import {createGuard} from './guard.js'
-import {ACTORS} from './lens.js'
+import {ACTORS, SHADE} from './lens.js'
 
 const V = T.Vector3, {clamp, damp, lerp} = T.MathUtils, UP = new V(0, 1, 0)
 // Nobody walks through a spider. They slide along it, and whoever runs right into it goes round on one side.
@@ -60,6 +61,9 @@ export function createHero(scene, bvh, kit) {
   const face = actor.getObjectByName('Eyes'), pieces = []; kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_') && !/Hood/.test(o.name)) pieces.push(o) }) // a nightcap instead of the hood
   for (const p of pieces) { p.bind(face.skeleton, face.bindMatrix); face.parent.add(p); const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]; if (/Ranger/.test(p.material.name) && dye) p.material = dyed(p.material, dye); else lit(p.material, {bounceScale: 1.2, spill: .6, edge: 2.4}) }
   actor.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.layers.enable(ACTORS); if (!pieces.includes(o)) lit(o.material, {bounceScale: 1.2, spill: .6, edge: 2.4}); if (o.name === 'Head_1') haired(o.material) })
+  // For a shadow it does not matter who wears what. All of it together is one thing to draw instead of twelve, and every flame draws it six times.
+  const worn = []; actor.traverse(o => { if (!o.isSkinnedMesh) return; o.castShadow = false; const g = new T.BufferGeometry(); for (const k of ['position', 'skinIndex', 'skinWeight']) g.setAttribute(k, o.geometry.attributes[k]); worn.push(g.setIndex(o.geometry.index)) })
+  const shade = new T.SkinnedMesh(mergeGeometries(worn), face.material); shade.bind(face.skeleton, face.bindMatrix); shade.castShadow = true; shade.frustumCulled = false; shade.layers.set(ACTORS); shade.layers.enable(SHADE); face.parent.add(shade)
   const clips = Object.fromEntries(CLIPS.map(n => [n, fitClip(kit[n].animations[0], kit[n].scene, actor)])), contact = strideContact(actor)
   const motion = characterMotion(actor, {idle: clips.Idle_Loop, gaits: [{clip: clips.Walk_Loop, groundSpeed: 1.04, shortSpeed: .93}, {clip: clips.Jog_Fwd_Loop, groundSpeed: 5.6, jog: true, shortSpeed: 3.6}, {clip: clips.Sprint_Loop, groundSpeed: 8.6, jog: true, shortSpeed: 7}], contact})
   // For someone this small the match is as thick as a fence post, so it takes both hands. The arms are solved from where it is.

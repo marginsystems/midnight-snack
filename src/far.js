@@ -3,7 +3,7 @@
 // light in the hood of the cooker. Without them there would be nothing but a dark wall behind the flame as soon as the window is out
 // of the picture.
 import * as T from 'three'
-import {DOOR, HOOD, NIGHT, SHELF, TANK, TREE} from './lamps.js'
+import {DOOR, HOOD, NIGHT, PANE, SHELF, TREE} from './lamps.js'
 
 const V = T.Vector3, {lerp} = T.MathUtils, WALL = {left: -1.75, right: 1.75, far: 2.3, floor: -.76}
 const FRIDGE = {z: 1.42, wide: .62, deep: .3, high: 1.72}
@@ -101,14 +101,14 @@ function garland() {
 }
 
 // What stands round the cooker is lit by the lamp in its hood, and by the tree across the room.
-function lamped([r, g, b], gloss = .2, extra = '') {
-  return new T.ShaderMaterial({side: T.DoubleSide, uniforms: {bright: glow}, vertexShader: 'varying vec3 vP,vN;void main(){vec4 p=modelMatrix*vec4(position,1.);vP=p.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: `uniform float bright;varying vec3 vP,vN;
-    void main(){vec3 n=normalize(vN),v=normalize(cameraPosition-vP),c=vec3(${[r, g, b].join()}),sum=vec3(0.);if(dot(n,v)<0.)n=-n;
+function lamped(paint, gloss = .2, extra = '') {
+  return Object.assign(new T.ShaderMaterial({side: T.DoubleSide, uniforms: {bright: glow}, vertexShader: 'attribute vec4 paint;varying vec4 vC;varying vec3 vP,vN;void main(){vC=paint;vP=position;vN=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `uniform float bright;varying vec4 vC;varying vec3 vP,vN;
+    void main(){vec3 n=normalize(vN),v=normalize(cameraPosition-vP),c=vC.rgb,sum=vec3(0.);if(dot(n,v)<0.)n=-n;
       vec3 l=vec3(${HOOD.x},${HOOD.y},${HOOD.z})-vP;float d2=dot(l,l);l/=sqrt(d2);float lamp=max(dot(n,l),0.)*.16/(d2+.02);
       vec3 t=vec3(${TREE.x},.25,${TREE.z})-vP;t=normalize(t);float tree=max(dot(n,t)*.6+.4,0.);
       ${extra}
       sum+=c*(vec3(1.,.56,.24)*lamp*1.5+vec3(1.,.52,.3)*tree*.05*bright+vec3(.02,.028,.045));
-      sum+=${gloss.toFixed(2)}*(mix(vec3(1.),c*1.6,.5)*vec3(1.,.6,.28)*pow(max(dot(reflect(-l,n),v),0.),24.)*.5/(d2+.05)+vec3(1.,.55,.3)*pow(max(dot(reflect(-t,n),v),0.),30.)*.5*bright);gl_FragColor=vec4(sum,1.);}`})
+      sum+=vC.a*(mix(vec3(1.),c*1.6,.5)*vec3(1.,.6,.28)*pow(max(dot(reflect(-l,n),v),0.),24.)*.5/(d2+.05)+vec3(1.,.55,.3)*pow(max(dot(reflect(-t,n),v),0.),30.)*.5*bright);gl_FragColor=vec4(sum,1.);}`}), {paint: [...paint, gloss], extra})
 }
 const turned = (points, n = 22) => new T.LatheGeometry(points.map(([r, y]) => new T.Vector2(r, y)), n)
 
@@ -150,21 +150,25 @@ function lamp() {
   pool.position.set(NIGHT.x, NIGHT.y, NIGHT.z); pool.position.x = WALL.right - .006; pool.rotation.y = -Math.PI / 2; const bulb = new T.Mesh(new T.CapsuleGeometry(.013, .03, 4, 10), new T.MeshBasicMaterial({color: new T.Color(11, 4.6, 1.2)})); bulb.position.set(NIGHT.x, NIGHT.y, NIGHT.z); root.add(pool, bulb); return root
 }
 
-// Somebody keeps fish, and leaves their lamp on at night.
-function tank() {
-  const root = new T.Group(), {x, y, z, wide, high, deep, turn} = TANK, dark = new T.MeshBasicMaterial({color: new T.Color(.004, .007, .009)}), box = (w, h, d, at, u = 0) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), dark); m.position.set(u, at, 0); root.add(m) }
-  const water = new T.ShaderMaterial({uniforms: {breath}, vertexShader: 'varying vec2 vQ;void main(){vQ=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `uniform float breath;varying vec2 vQ;
-    float leaf(float at,float tall,float w){float sway=sin(breath*.7+at*9.+vQ.y*3.)*.02*vQ.y;return smoothstep(w,w*.4,abs(vQ.x-at-sway-.03*sin(vQ.y*7.+at*20.))/(1.-.75*vQ.y/tall))*smoothstep(tall,tall-.06,vQ.y);}
-    float fish(vec2 at,float dir){vec2 d=(vQ-at)*vec2(1.73*dir,1.);float body=smoothstep(1.,.7,length(d/vec2(.062,.034))),tail=smoothstep(.05,.03,abs(d.x+.075))*smoothstep(0.,.012,.012+(-d.x-.045)*.7-abs(d.y));return max(body,tail);}
-    void main(){float rays=.6+.4*sin(vQ.x*23.+sin(breath*.5+vQ.x*7.)*2.+vQ.y*2.)*sin(vQ.x*9.-breath*.35),up=vQ.y;
-      vec3 c=mix(vec3(.004,.1,.13),vec3(.03,.62,.6),up*up)*(.7+.5*rays*up)+vec3(.5,1.6,1.5)*smoothstep(.93,.985,up);c+=vec3(.1,.12,.07)*smoothstep(.1,.02,up);
-      float weed=max(max(leaf(.12,.78,.04),leaf(.2,.55,.045)),max(max(leaf(.79,.86,.045),leaf(.88,.62,.05)),leaf(.69,.4,.04)));c=mix(c,vec3(.006,.07,.03)*(1.+2.*up),weed*.9);c*=1.-.85*smoothstep(.075,.05,length((vQ-vec2(.44,.03))*vec2(1.1,1.)));
-      float t=breath*.11,d1=cos(t)>0.?1.:-1.,d2=cos(t*.8+2.)>0.?1.:-1.;c=mix(c,vec3(1.7,.42,.06),fish(vec2(.5+.27*sin(t),.56+.05*sin(breath*.4)),d1));c=mix(c,vec3(1.5,.62,.16),fish(vec2(.48+.25*sin(t*.8+2.),.33+.04*sin(breath*.5+1.)),d2));
-      gl_FragColor=vec4(c*.62,1.);}`})
-  const front = new T.Mesh(new T.PlaneGeometry(wide, high), water), side = new T.Mesh(new T.PlaneGeometry(deep, high), water); front.position.set(0, y, deep / 2); side.position.set(wide / 2, y, 0); side.rotation.y = Math.PI / 2; root.add(front, side)
-  box(wide + .02, .028, deep + .02, y + high / 2 + .012); box(wide + .02, .02, deep + .02, y - high / 2 - .008); box(wide + .5, .74, .4, y - high / 2 - .39); box(wide - .01, high, .01, y); for (const s of [-1, 1]) for (const f of [-1, 1]) { const m = new T.Mesh(new T.BoxGeometry(.008, high, .008), dark); m.position.set(s * wide / 2, y, f * deep / 2); root.add(m) }
-  root.position.set(x, 0, z); root.rotation.y = turn
-  return root
+// The other window: six small panes with snow in their corners, the roofs across the street, and on the sill an arch of seven candles, the electric kind.
+function pane() {
+  const root = new T.Group(), {x, y, z, wide, high} = PANE, night = new T.Mesh(new T.PlaneGeometry(wide, high), new T.ShaderMaterial({uniforms: {breath}, vertexShader: SEEN, fragmentShader: `uniform float breath;varying vec2 vQ;
+    float hash1(float n){return fract(sin(n*91.7)*43758.55);}
+    void main(){vec2 half_=vec2(${wide / 2},${high / 2}),n=vec2(2.,3.),q=(vQ+half_)/(half_*2.)*n,cell=floor(q),f=fract(q),size=half_*2./n,at=(f-.5)*size,edge=size*.5-abs(at);
+      float up=vQ.y/half_.y*.5+.5,roof=-.07-.09*abs(fract(vQ.x*3.1+.3)*2.-1.)+.05*step(.5,fract(vQ.x*1.55+.4));
+      vec3 c=mix(vec3(.055,.13,.27),vec3(.012,.035,.095),smoothstep(.2,1.,up));c+=vec3(.05,.1,.17)*exp(-dot(vQ-vec2(.09,.2),vQ-vec2(.09,.2))*26.);
+      float house=smoothstep(.004,-.004,vQ.y-roof);c=mix(c,vec3(.006,.012,.026),house);c+=vec3(.12,.21,.34)*smoothstep(.016,.006,abs(vQ.y-roof+.004));
+      vec2 lit=abs(vec2(fract(vQ.x*7.3+.2)-.5,vQ.y+.225))-vec2(.17,.024);c+=vec3(1.1,.42,.1)*step(max(lit.x*.137,lit.y),0.)*step(.55,hash1(floor(vQ.x*7.3+.2)+3.));
+      for(int k=0;k<14;k++){float r=hash1(float(k)+1.);vec2 s=vec2((hash1(float(k)+31.)-.5)*${wide},mod(r*${high}-breath*(.05+.04*r),${high})-half_.y);c+=vec3(.22,.32,.44)*smoothstep(.0085,.003,length(vQ-s-vec2(.012*sin(breath*.7+r*30.),0.)));}
+      // Snow that the wind has left: in the lower corners of every pane, more on one side.
+      float heap=max(.062-length(vec2(at.x+size.x*.5,(at.y+size.y*.5)*1.25)),.036-length(vec2(at.x-size.x*.5,(at.y+size.y*.5)*1.1)));c=mix(c,vec3(.24,.37,.56),smoothstep(-.012,.008,max(heap,.012-(at.y+size.y*.5))));
+      float bar=min(edge.x,edge.y),rim=min(half_.x-abs(vQ.x),half_.y-abs(vQ.y));c=mix(vec3(.07,.066,.066),c,smoothstep(.009,.012,bar)*smoothstep(.024,.028,rim));gl_FragColor=vec4(c,1.);}`}))
+  root.add(night); const paint = [.05, .046, .046], bar = (w, h, d, u, v, out, color = paint) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({color: new T.Color(...color)})); m.position.set(u, v, out); root.add(m) }
+  for (const s of [-1, 1]) bar(.05, high + .1, .03, s * (wide / 2 + .02), 0, .01); bar(wide + .09, .05, .03, 0, high / 2 + .02, .01); bar(wide + .16, .025, .13, 0, -high / 2 - .012, .05, [.075, .068, .064])
+  // Wood, a bow with a stem for every light. All of it is black in front of the snow.
+  const n = 7, bulbs = Array.from({length: n}, (_, i) => { const u = (i - 3) / 3, v = -high / 2 + .075 + .115 * Math.sqrt(1 - (u * .86) ** 2); bar(.007, v + high / 2 - .012, .007, u * .165, (v - high / 2) / 2 - .003, .06, [.02, .012, .007]); return {at: new V(u * .165, v + .006, .06), color: [1, .5, .17], power: .5} })
+  bar(.4, .016, .035, 0, -high / 2 + .008, .06, [.03, .017, .01]); const keep = seed; root.add(shining(bulbs, glow, .0085)); seed = keep
+  root.position.set(x, y, z); root.rotation.y = Math.PI / 2; return root
 }
 
 // A small lamp with a paper shade on the shelf, and this summer's jam on the board above it.
@@ -190,4 +194,25 @@ function outside() {
   root.add(snow); return root
 }
 
-export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), cooker(), lamp(), tank(), shelf(), outside()); scene.add(root); return root }
+// A hundred small things that never move cost more to hand over than to draw. So everything of one kind becomes a single mesh.
+function joined(root) {
+  const kinds = new Map(), turn = new T.Matrix3(), n = new V(), c = new T.Color(); root.updateMatrixWorld(true)
+  root.traverse(o => { if (!o.isMesh || o.isInstancedMesh) return; const m = o.material, kind = m.isMeshBasicMaterial ? 'plain' : m.paint ? 'lamped' + m.extra : null; if (kind) kinds.has(kind) ? kinds.get(kind).push(o) : kinds.set(kind, [o]) })
+  for (const [kind, list] of kinds) {
+    const plain = kind === 'plain', at = [], out = [], tint = []
+    for (const o of list) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, p = g.attributes.position, m = o.material; turn.setFromMatrix4(o.matrixWorld)
+      for (let i = 0; i < p.count; i++) {
+        n.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); at.push(n.x, n.y, n.z)
+        if (plain) { c.copy(m.color); if (m.vertexColors) { n.fromBufferAttribute(g.attributes.color, i); c.r *= n.x; c.g *= n.y; c.b *= n.z } tint.push(c.r, c.g, c.b) }
+        else { n.fromBufferAttribute(g.attributes.normal, i).applyMatrix3(turn); out.push(n.x, n.y, n.z); tint.push(...m.paint) }
+      }
+      o.removeFromParent()
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); g.setAttribute(plain ? 'color' : 'paint', new T.Float32BufferAttribute(tint, plain ? 3 : 4)); if (!plain) g.setAttribute('normal', new T.Float32BufferAttribute(out, 3))
+    root.add(new T.Mesh(g, plain ? new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide}) : list[0].material))
+  }
+  return root
+}
+
+export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), cooker(), lamp(), pane(), shelf(), outside()); scene.add(joined(root)); return root }

@@ -15,6 +15,22 @@ random.seed(4)
 
 def principled(m): return next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
 
+# The outline of the bowl, radius and height in millimetres: from under its foot up the outside, over the lip and down to the middle of the inside.
+BOWL = [(56, 1.2), (59, .3), (62, 0), (64.6, 1), (65.8, 3.6), (66.4, 6.4), (69.5, 8.8), (78, 11.4), (92, 16), (108, 22.8), (123, 31.8), (135, 43), (143, 55), (147.6, 66), (149.6, 73), (151.6, 75.6), (153.4, 78.2), (153.6, 81), (151.6, 83.4), (148.6, 83.8), (146, 82.2), (144.6, 79), (142.8, 70), (138.4, 57.4), (131, 46.4), (119, 36), (102, 27), (84, 20.8), (60, 15.6), (36, 13), (14, 12.2), (.02, 12)]
+def turned(outline, most=10, bend=10):
+    """A smooth curve through the outline, in metres: many points where it bends, few where it is straight."""
+    p = [Vector(q) for q in outline]; p = [2 * p[0] - p[1]] + p + [2 * p[-1] - p[-2]]; fine = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        t0 = 0; t1 = t0 + (b - a).length ** .5; t2 = t1 + (c - b).length ** .5; t3 = t2 + (d - c).length ** .5; n = max(4, math.ceil((c - b).length / .25))
+        for i in range(n):
+            t = t1 + (t2 - t1) * i / n; e = (a * (t1 - t) + b * (t - t0)) / (t1 - t0); f = (b * (t2 - t) + c * (t - t1)) / (t2 - t1); g = (c * (t3 - t) + d * (t - t2)) / (t3 - t2)
+            fine.append(((e * (t2 - t) + f * (t - t0)) / (t2 - t0) * (t2 - t) + (f * (t3 - t) + g * (t - t1)) / (t3 - t1) * (t - t1)) / (t2 - t1))
+    fine.append(p[-2]); keep = [fine[0]]; way = turn = 0
+    for a, b, c in zip(fine, fine[1:], fine[2:]):
+        way += (b - a).length; turn += math.degrees((b - a).angle(c - b, 0))
+        if way > most or turn > bend: keep.append(b); way = turn = 0
+    return [(q.x / 1000, q.y / 1000, 0) for q in keep + [fine[-1]]]
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -147,7 +163,6 @@ def build():
     put('brass_candleholders', (.17, .375, 0), 12, ['brass_candleholder_02'], label='candles')
     put('brass_candleholders', (-.30, .37, 0), 0, ['brass_candleholder_01'], label='candle')
     put('ceramic_vase_02', (.73, .32, 0), 30)
-    put('wooden_bowl_01', (-.68, -.2, 0), 60)
     for at, r, t, n in (((-.73, -.17, .035), 30, (14, 5), 'food_apple_01'), ((-.65, -.26, .034), 120, (-20, 8), 'food_apple_01'), ((-.625, -.155, .036), 0, (12, 30), 'food_pomegranate_01'), ((-.69, -.2, .098), 77, (24, -14), 'food_kiwi_01')): put(n, at, r, tilt=t, drop=False)
     put('food_apple_01', (-.235, -.17, 0), 200); put('lemon', (.045, -.12, 0), 35, tilt=(90, 0)); put('lemon', (.33, -.34, 0), 160, tilt=(84, 0))
     put('food_kiwi_01', (.28, -.40, 0), 70, tilt=(90, 0)); put('food_pomegranate_01', (-.27, .19, 0), 15)
@@ -158,15 +173,17 @@ def build():
     put('pot_enamel_01', (-1.5, -.4, 1.13), 30, tag='back'); put('brass_pan_01', (1.71, -1.0, .55), 0, tilt=(90, 90), tag='back', drop=False)
 
     # ---------------------------------------------------------------- what one inch tall sees that a giant does not
-    def lathe(name, profile, mat, at, sides=96, flute=0, tag='prop'):
+    def lathe(name, profile, mat, at, sides=96, flute=0, tag='prop', along=False):
         me = bpy.data.meshes.new(name); bm = bmesh.new(); rings = []
         for r, z, fl in profile:
             rings.append([bm.verts.new(((r + (flute if fl and k % 2 else 0)) * math.cos(k * math.tau / sides), (r + (flute if fl and k % 2 else 0)) * math.sin(k * math.tau / sides), z)) for k in range(sides)])
+        way = [0]   # how far it is along the outline, for what is painted on it
+        for (r0, z0, _), (r1, z1, _) in zip(profile, profile[1:]): way.append(way[-1] + math.hypot(r1 - r0, z1 - z0))
         uv = bm.loops.layers.uv.new('UVMap')
         for i in range(len(rings) - 1):
             for k in range(sides):
                 f = bm.faces.new((rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k])); f.smooth = True
-                for l, (a, b) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))): l[uv].uv = (a / sides * 6, b / len(rings))
+                for l, (a, b) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))): l[uv].uv = (a / sides, way[b] / way[-1]) if along else (a / sides * 6, b / len(rings))
         if profile[-1][0] > 1e-5: bm.faces.new(rings[-1]).smooth = True
         bm.normal_update(); bm.to_mesh(me); bm.free(); me.materials.append(mat)
         o = bpy.data.objects.new(name, me); o.location = (0, 0, 0); o.data.transform(Matrix.Translation(at)); sc.collection.objects.link(o); o['tag'] = tag; return o
@@ -176,6 +193,8 @@ def build():
         lathe('tin', [(.0178, .0002, 0), (.0186, .0, 0), (.0191, .0008, 1), (.0193, .0136, 1), (.0195, .0142, 0), (.0199, .0148, 0), (.0199, .0153, 0), (.0195, .0155, 0), (.0191, .0152, 0), (.0189, .0142, 0), (.0187, .010, 0)], tin, at, 120, .00028)
         lathe('wax', [(.0188, .0128, 0), (.0184, .0130, 0), (.0170, .01285, 0), (.0130, .0124, 0), (.0070, .0120, 0), (.0026, .0119, 0), (.0013, .0122, 0), (.00005, .0124, 0)], wax, at, 72)
         lathe('wick', [(.00062, .0119, 0), (.00058, .0150, 0), (.00050, .0180, 0), (.00030, .0192, 0), (.00002, .0195, 0)], wick, at, 10)
+    # The bowl the fruit lies in. Its paint and glaze are made in the game, see src/light.js.
+    lathe('bowl', turned(BOWL), material('bowl', (.05, .11, .065), .25), (-.6725, -.2019, 0), 128, along=True)
     # the matchbox, on its side like a billboard
     paper = material('box paper', (.62, .47, .30), .85); strike = material('strike', (.085, .035, .03), .95); splint = material('splint', (.78, .60, .38), .75); head = material('match head', (.42, .035, .022), .8)
     label = bpy.data.materials.new('label'); label.use_nodes = True; b = principled(label); b.inputs['Roughness'].default_value = .62
