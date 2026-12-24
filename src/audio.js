@@ -34,7 +34,7 @@ export function createAudio() {
     out: () => hiss({f0: 3800, f1: 900, d: .8, v: .16, q: .8, a: .03}),
     pick: () => { tone({f: hz(76), d: .16, v: .09, type: 'triangle'}); hiss({f0: 2600, d: .03, v: .16, q: 2}) },
     bulb: n => tone({f: hz([72, 76, 79, 83, 84, 88, 91, 95][n % 8]), d: .8, v: .05, type: 'triangle'}),
-    won: () => [60, 64, 67, 71, 72, 76, 79, 84].forEach((n, i) => { tone({f: hz(n), d: 2.6, v: .075, type: 'triangle', t: now() + i * .11}); tone({f: hz(n) * 2, d: 1.2, v: .02, t: now() + i * .11}) })
+    won: () => [60, 64, 67, 71, 72, 76, 79, 84].forEach((n, i) => { tone({f: hz(n), d: 2.6, v: .12, type: 'triangle', t: now() + i * .11}); tone({f: hz(n) * 2, d: 1.2, v: .035, t: now() + i * .11}) })
   }
   const go = (g, v, k = .25) => g.gain.setTargetAtTime(v, now(), k)
   return {

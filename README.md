@@ -30,12 +30,14 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | Walk | `W` `A` `S` `D` | Left thumb |
 | Run (your match burns faster) | `Shift` | Push the left thumb further |
 | Look | Mouse | Right thumb |
+| Look behind you | Hold `C` or the right mouse button. With `S` you turn round | |
 | Roll | `Space` | Roll |
 | Pause, sound | `Esc`, `M` | The two buttons at the top |
 
 - Walk up to a candle to light it. Its light keeps the spider away and gives you a fresh match.
 - Spare matches lie on the table. Walk over one to strike it.
-- When the spider raises its front legs, it is about to pounce. Roll.
+- Run away from the spider and it runs after you, over whatever is in its way. It does not pounce while it runs.
+- When it raises its front legs, it is about to pounce. Roll.
 - Two bites and you are breakfast.
 
 ![The whole kitchen table with all the lights on: books, cake, croissant, tea set, and next to the tipped cup a tiny figure with a match and a spider](docs/kitchen.jpg)
@@ -51,8 +53,10 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
 | Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
-| Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. |
+| Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. Whoever runs away has it right behind them. |
+| Somebody who knows they are hunted | They [keep their eyes on it](src/guard.js), bend their knees, hold the match between them and it, and look over their shoulder while they run. All of it is added to ordinary walking and running clips. |
 | A face you can always see | When the spider is in front of you, [the lens swings round](src/camera.js) until both eyes are clear of your back. Your steering does not turn with it. |
+| Up and away | When the third candle burns, the lens [looks for a free way](src/ending.js) over books, cake and candlesticks, and does not stop until the whole table is in the picture. |
 | Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. |
 | The red cape | [Cloth in 221 points](src/cape.js), held at the shoulders, pushed out by the body, and lit through by the flame. |
 | Frames that hold still | [Each picture is blended with the ones before it](src/steady.js). The bones of both figures are followed, so nothing smears. |

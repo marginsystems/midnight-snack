@@ -14,7 +14,7 @@ export function createFilm({T, game, hero, hunter, fires, flame, cam, camera, sp
       act() { at(.16, strike); film.threat = 0; film.fade = 0 },
       eye() { const k = ease(t, 0, 3.4); look(mix(-.4015, -.3965, k), mix(.0092, .0112, k), mix(.187, .18, k), mix(-.4035, -.4015, k), mix(.0262, .0248, k), .07, 54, .055, .18, .8) }},
     // It does not know yet. What is on top of the cake does.
-    {name: 'stroll', time: 4.1, lead: .8, on() { burn(.96); hero.reset(-.225, .083, Math.PI / 2); hunter.place(-.172, -.03, Math.PI / 2); hunter.set('still', 99) },
+    {name: 'stroll', time: 4.1, lead: .8, blind: true, on() { burn(.96); hero.reset(-.225, .083, Math.PI / 2); hunter.place(-.172, -.03, Math.PI / 2); hunter.set('still', 99) },
       act() { film.fade = 0; dir.set(.62, 0, 0); if (t > -.1 && !once.top) { hunter.goal.set(-.092, 0, -.06); hunter.rush = .1; hunter.set('chase', 9); if (Math.hypot(hunter.pos.x - hunter.goal.x, hunter.pos.z - hunter.goal.z) < .02 || t > 2.6) { once.top = true; hunter.set('pose', 9) } } film.threat = .2 + .3 * ease(t, 1.6, 3) },
       eye() { const k = ease(t, -.5, 4.1), x = hero.pos.x; look(x + mix(-.003, .022, k), mix(.0125, .0182, k), mix(.176, .187, k), x + mix(.012, -.006, k), mix(.0315, .038, ease(t, 0, 1.5)), 0, 57, .06, .42, .7) }},
     {name: 'behind', time: 3.1, lead: .9, on() { burn(.9); hero.reset(-.075, .1055, Math.PI / 2); hunter.reset(-.262, .046, Math.PI / 2); hunter.set('still', 99) },
@@ -35,13 +35,13 @@ export function createFilm({T, game, hero, hunter, fires, flame, cam, camera, sp
       act() { dir.set(0, 0, 0); film.threat = 0; at(.05, () => hero.reach(fires.teas[2].at)); at(.5, () => { candle(2); game.left = 1 }) },
       eye() { const k = ease(t, -.3, 2.6); look(mix(-.0125, -.003, k), mix(.0225, .0145, k), mix(-.238, -.245, k), mix(-.047, -.045, k), mix(.0215, .0275, k), -.33, mix(46, 50, k), .05, .18, .9, 1) }},
     // With the lights on nobody is afraid of anybody.
-    {name: 'dawn', time: 5.7, lead: 1.3, on() { burn(.8); for (const i of [0, 1, 2]) fires.light(i); game.lit = 3; hero.reset(.207, .284, Math.PI); hunter.reset(.15, .262, Math.PI); hunter.set('still', 99) },
+    {name: 'dawn', time: 5.7, lead: 1.3, eased: true, on() { burn(.8); for (const i of [0, 1, 2]) fires.light(i); game.lit = 3; hero.reset(.207, .284, Math.PI); hunter.reset(.15, .262, Math.PI); hunter.set('still', 99) },
       act() { dir.set(0, 0, 0); film.threat = 0; const s = t - .35, was = Math.floor(sweep.value * 11); if (s > 0) { sweep.value = mix(-1.25, 1.3, ease(s, 0, 1.9)); fires.fairy = ease(s, .1, 2); const now = Math.floor(sweep.value * 11); if (now !== was && Math.abs(sweep.value) < 1) audio.play('bulb', now + 20) } at(.45, () => audio.play('won')); hunter.wave = t > 1.7 ? 1 : 0; film.title = ease(t, 3, 3.9); film.fade = ease(t, 5.35, 5.7) },
       eye() { const k = ease(t, .5, 4.4), p = curve([[.196, .0195, .372], [.196, .03, .5], [.17, .2, .68], [.15, .27, .82]], k, [0, 0, 0]), g = ease(k, .1, .95); look(p[0], p[1], p[2], mix(.176, .055, g), mix(.042, .135, g), mix(.05, -.1, g), mix(56, 54, g), mix(.06, .5, g), mix(.3, 2.2, g), mix(.8, .4, g), 1) }}
   ]
   function cut(n) {
     shot = n; for (const k of Object.keys(once)) delete once[k]; const s = SHOTS[n]; if (!s) { film.done = true; film.live = false; return }
-    set(); screen('film'); film.fast = false; film.fade = film.title = 0; dir.set(0, 0, 0); game.lit = 0; game.slow = 1; hunter.wave = 0; film.shot = s.name; t = -s.lead; s.on(); lens.forget(); film.live = false
+    set(); screen('film'); film.fast = false; film.fade = film.title = 0; dir.set(0, 0, 0); game.lit = 0; game.slow = 1; hunter.wave = 0; film.shot = s.name; film.blind = !!s.blind; film.eased = !!s.eased; t = -s.lead; s.on(); lens.forget(); film.live = false
   }
   return Object.assign(film, {
     SHOTS, seconds: SHOTS.reduce((s, x) => s + x.time, 0),

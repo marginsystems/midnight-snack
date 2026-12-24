@@ -147,6 +147,6 @@ export function createPuffs(scene) {
   return {
     uniforms,
     puff(p, v, from, to, life, thick, dusty = 0) { const c = list[next], i = next * 4; next = (next + 1) % n; c.p.copy(p); c.v.copy(v); c.from = from; c.to = to; c.life = c.left = life; c.thick = thick; look[i + 1] = Math.random() * 6.28; look[i + 2] = dusty },
-    update(dt) { for (let i = 0; i < n; i++) { const c = list[i], j = i * 4; if (c.left <= 0) { look[j] = 0; at[j + 1] = -9; continue } c.left -= dt; c.v.multiplyScalar(Math.exp(-dt * 1.9)); c.p.addScaledVector(c.v, dt); c.p.y += dt * .004; const t = 1 - c.left / c.life; at[j] = c.p.x; at[j + 1] = c.p.y; at[j + 2] = c.p.z; at[j + 3] = lerp(c.from, c.to, Math.sqrt(t)); look[j] = c.thick * smoothstep(t, 0, .08) * (1 - t) ** 1.5; look[j + 1] += dt * .25 } g.attributes.at.needsUpdate = g.attributes.look.needsUpdate = true }
+    update(dt) { for (let i = 0; i < n; i++) { const c = list[i], j = i * 4; if (c.left <= 0) { look[j] = 0; at[j + 1] = -9; continue } c.left -= dt; c.v.multiplyScalar(Math.exp(-dt * 1.9)); c.p.addScaledVector(c.v, dt); c.p.y += dt * .004; const t = Math.min(1, 1 - c.left / c.life); at[j] = c.p.x; at[j + 1] = c.p.y; at[j + 2] = c.p.z; at[j + 3] = lerp(c.from, c.to, Math.sqrt(t)); look[j] = c.thick * smoothstep(t, 0, .08) * (1 - t) ** 1.5; look[j + 1] += dt * .25 } g.attributes.at.needsUpdate = g.attributes.look.needsUpdate = true }
   }
 }

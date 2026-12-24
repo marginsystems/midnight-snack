@@ -47,7 +47,7 @@ export function createPlayer(bvh, events) {
   const surface = (p, out) => closest(p, out)
 
   function reset() {
-    pos.copy(START.at); vel.set(0, 0, 0); up.copy(UP); smoothUp.copy(UP); forward.copy(START.facing); s.mode = 'ground'; s.rope = null; s.haul = s.squash = s.landing = s.charge = s.ready = s.near = s.pitch = 0; s.charging = s.held = s.fire = s.leaping = false; s.safe.copy(pos); s.launch.copy(pos); s.airTime = 0; s.climb = null; s.loose = 9; settle(1)
+    pos.copy(START.at); vel.set(0, 0, 0); up.copy(UP); smoothUp.copy(UP); forward.copy(START.facing); s.mode = 'ground'; s.rope = null; s.haul = s.squash = s.landing = s.charge = s.ready = s.near = s.pitch = 0; s.charging = s.held = s.fire = s.leaping = s.braked = false; s.safe.copy(pos); s.launch.copy(pos); s.airTime = 0; s.climb = null; s.loose = 9; settle(1)
   }
   // Which way is "away from the camera" on a surface with this normal?
   function steer(input, yaw, normal, out) {
@@ -248,7 +248,7 @@ export function createPlayer(bvh, events) {
   function land() {
     const fell = -vel.dot(up), leapt = s.leaping
     s.mode = 'ground'; s.leaping = false; s.climb = null; s.loose = 4; s.landing = clamp(fell * 1.1, .15, 1); keep()
-    c.copy(vel).addScaledVector(up, -vel.dot(up)); if (c.lengthSq() > .003) forward.copy(c).normalize()
+    c.copy(vel).addScaledVector(up, -vel.dot(up)); if (c.lengthSq() > .003 && !s.braked) forward.copy(c).normalize(); s.braked = false
     vel.copy(c).clampLength(0, WALK * .5); events.land(fell, leapt); if (s.held) press()
   }
   // Where the thread bends over the edge of the table, if it does. Below the table top there is no straight way back.
@@ -353,7 +353,7 @@ export function createPlayer(bvh, events) {
       settle(.2); if (gone >= STROKE) { vel.copy(s.leap); s.mode = 'air'; s.airTime = 0; }
       return
     }
-    // Free flight. No steering: once the feet have left, the arc is set.
+    // Free flight. No steering: once the feet have left, the arc is set. Only its own thread can brake it, and then it goes on looking where it leapt.
     s.airTime += dt
     const n = Math.max(1, Math.ceil(vel.length() * dt / .003)), h = dt / n
     for (let i = 0; i < n; i++) {
@@ -369,7 +369,7 @@ export function createPlayer(bvh, events) {
       // brakes the pitch and all eight legs come forward to meet the landing [H].
       const k = clamp(s.airTime / Math.max(.02, s.flight), 0, 1.2); s.near = T.MathUtils.smoothstep(k, .58, .95)
       const most = s.prey ? .72 : .45; s.pitch += k < .6 ? Math.min(s.pitchRate * dt, Math.max(0, most - s.pitch)) : -s.pitch * (1 - Math.exp(-dt * (s.prey ? 30 : 75)))
-      c.set(vel.x, 0, vel.z); if (c.lengthSq() > .002) forward.lerp(c.normalize(), 1 - Math.exp(-dt * 60)).normalize()
+      c.set(vel.x, 0, vel.z); if (c.lengthSq() > .002 && !s.braked) forward.lerp(c.normalize(), 1 - Math.exp(-dt * 60)).normalize()
       up.lerp(UP, 1 - Math.exp(-dt * 34)).normalize(); settle(1 - Math.exp(-dt * 60))
     }
     // The dragline: a spider that misses the table climbs back up its thread.

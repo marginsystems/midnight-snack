@@ -3,9 +3,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import * as T from 'three'
+import {MeshBVH} from 'three-mesh-bvh'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createCamera} from '../src/camera.js'
 import {createCape} from '../src/cape.js'
+import {createEnding} from '../src/ending.js'
+import {createPuffs, createSparks} from '../src/fire.js'
 import {bump} from '../src/hero.js'
+import {createHunter} from '../src/hunter.js'
 import {LAMPS} from '../src/lamps.js'
 import {SHARP, kind} from '../src/light.js'
 import {FINE} from '../src/phone.js'
@@ -25,6 +30,16 @@ function wearer() {
   const width = () => { const p = cape.mesh.geometry.attributes.position; let least = 9; for (let row = 3; row < 17; row++) least = Math.min(least, (p.getX(row * 13) - p.getX(row * 13 + 12)) / SIZE); return least }
   return {walk, hem, wind, width}
 }
+// A broken number in a cloud of dust is a white flash over half of the picture.
+test('dust and sparks end without a broken number', () => {
+  const scene = new T.Scene(), at = new T.Vector3(), puffs = createPuffs(scene), sparks = createSparks(scene)
+  for (const life of [.2, .7, 1.1, 1.8]) puffs.puff(at, at, .002, .02, life, .3, 1)
+  sparks.burst(at, 40)
+  for (let t = 0, i = 0; t < 2.6; i++) {
+    const dt = [1 / 60, 1 / 144, .05][i % 3]; t += dt; puffs.update(dt); sparks.update(dt, 720)
+    scene.traverse(o => { for (const [name, a] of Object.entries(o.geometry?.attributes || {})) assert.ok(a.array.every(Number.isFinite), name + ' is broken after ' + t.toFixed(2) + ' s') })
+  }
+})
 test('the cape hangs, and a start does not throw it over the hips', () => {
   const w = wearer(); w.walk(1.5, 0); const still = w.hem(); assert.ok(still.y > .1 && still.y < .55, 'hangs at ' + still.y.toFixed(2))
   const walking = w.walk(1, .1); assert.ok(walking < .68, 'walking it rose to ' + walking.toFixed(2)); const running = w.walk(1, .17); assert.ok(running < .76, 'running it rose to ' + running.toFixed(2))
@@ -61,6 +76,38 @@ test('whoever runs behind a corner is seen through it at once', () => {
     assert.ok(cam.gap > .9, 'it opens'); assert.ok(half <= 3, `${half} pictures at ${board}`)
   }
 })
+// A table with boxes on it: [x, y, z of the middle, width, height, depth], m.
+const table = boxes => new MeshBVH(mergeGeometries([[0, -.01, 0, 1.8, .02, 1.1], ...boxes].map(([x, y, z, w, h, d]) => new T.BoxGeometry(w, h, d).translate(x, y, z))))
+const someone = (x, z) => ({pos: new T.Vector3(x, 0, z), vel: new T.Vector3(), chest: new T.Vector3(x, .018, z), state: 'move'})
+test('under a board the lens does not jump from one side of it to the other', () => {
+  for (const high of [.026, .03, .034]) {
+    const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, table([[0, high, .16, .3, .004, .1]])), hero = someone(0, .1), was = new T.Vector3(), step = new T.Vector3(), last = new T.Vector3(); let worst = 0
+    for (let i = 0; i < 150; i++) { cam.idle = 0; hero.vel.z = -.1; hero.pos.z -= .1 / 60; hero.chest.z = hero.pos.z; was.copy(lens.position); cam.follow(1 / 60, i / 60, hero); step.subVectors(lens.position, was); if (i > 2) worst = Math.max(worst, step.distanceTo(last)); last.copy(step) }
+    assert.ok(worst < .007, `${high}: ${(worst * 1000).toFixed(1)} mm from one picture to the next`)
+  }
+})
+test('looking back shows the face, and turning round from there does not move the lens', () => {
+  const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = someone(0, .1), run = (n, back) => { for (let i = 0; i < n; i++) { cam.idle = 0; cam.follow(1 / 60, i / 60, hero, {back}) } }
+  run(60, false); assert.ok(lens.position.z > .13, 'it is behind them'); assert.equal(cam.about(), false); run(60, true); assert.ok(lens.position.z < .06, 'it is in front of them'); assert.equal(cam.yaw, 0)
+  const was = lens.position.clone(); assert.equal(cam.about(), true); run(1, false); assert.ok(lens.position.distanceTo(was) < .004, (lens.position.distanceTo(was) * 1000).toFixed(1) + ' mm')
+})
+test('turning round does not make the picture jump, with a spider in it and from any height', () => {
+  for (const [x, up] of [[.05, 0], [-.05, 0], [.03, 160], [.06, -60]]) {
+    const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = someone(0, .1), face = new T.Vector3(x, .02, .21), at = new T.Vector3(), was = new T.Vector3(), now = new T.Vector3(), step = () => { cam.idle = 0; at.copy(lens.position); lens.getWorldDirection(was); cam.follow(1 / 60, 0, hero, {back, face, beast: face}); return [lens.position.distanceTo(at) * 1000, was.angleTo(lens.getWorldDirection(now)) * 57.3] }; let back = false
+    for (let i = 0; i < 60; i++) step(); back = true; for (let i = 0; i < 90; i++) step(); cam.turn(0, up, .0021); step()
+    assert.equal(cam.about(), true); back = false; for (let i = 0; i < 40; i++) { const [mm, degrees] = step(); assert.ok(mm < 2.5 && degrees < 1.2, `${x} ${up}: ${mm.toFixed(1)} mm and ${degrees.toFixed(1)} degrees in picture ${i}`) }
+  }
+})
+test('at the end the lens goes up and away without going through anything', () => {
+  const things = [[-.1, .09, .1, .3, .18, .3], [-.42, .08, -.2, .2, .16, .16], [.15, .2, -.1, .06, .4, .06]], ray = new T.Ray(), was = new T.Vector3(), first = new T.Vector3(); let tried = 0
+  for (const [x, z] of [[-.4, .05], [.3, .2], [.05, -.3]]) for (let turn = 0; turn < 6; turn++) {
+    const bvh = table(things), lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, bvh), hero = someone(x, z); cam.yaw = turn * Math.PI / 3; for (let i = 0; i < 40; i++) cam.follow(1 / 60, 0, hero)
+    if (cam.gap > .05) continue; tried++; const end = createEnding(lens, bvh, cam); first.copy(lens.position); end.begin(hero); was.copy(first); let fastest = 0
+    for (let i = 0; i < 390; i++) { end.step(i / 60, 0, null); const l = lens.position.distanceTo(was); fastest = Math.max(fastest, l); if (l > 1e-6) { ray.origin.copy(was); ray.direction.subVectors(lens.position, was).normalize(); const hit = bvh.raycastFirst(ray, T.DoubleSide); assert.ok(!hit || hit.distance > l, `from ${x}, ${z}, ${turn}: through something after ${(i / 60).toFixed(1)} s`) } if (!i) assert.ok(l < .001, 'it starts where the lens was'); was.copy(lens.position) }
+    assert.ok(was.z > .7 && was.y > .2, 'it sees the whole table'); assert.ok(fastest < .014, (fastest * 60).toFixed(2) + ' m/s')
+  }
+  assert.ok(tried > 11, `only ${tried} of 18 places had room for a lens`)
+})
 test('the lens goes round until the face of the spider is not behind the hero any more', () => {
   const look = (off, turn, face) => {
     const lens = new T.PerspectiveCamera(50, 16 / 9, .0035, 14), cam = createCamera(lens, nothing), hero = {pos: new T.Vector3(.1, 0, .1), vel: new T.Vector3(), chest: new T.Vector3(.1, .018, .1), state: 'move'}, eyes = new T.Vector3(.1 + Math.sin(turn) * off, .0165, .1 - Math.cos(turn) * off)
@@ -86,4 +133,18 @@ test('five books, each with a title of its own and room for it between the cords
 test('every surface that is drawn from a sharp picture has one', () => {
   const b = readFileSync(new URL('../public/data/kitchen.glb', import.meta.url)), {materials} = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)))
   assert.deepEqual(materials.map(m => m.name).filter(n => SHARP.test(kind(n))).sort(), [...FINE].sort())
+})
+test('whoever lights the last candle under a leaping spider is not landed on, and it goes for good', () => {
+  const leaping = from => {
+    const hero = {...someone(0, 0), safe: 0}, spider = createHunter(new T.Scene(), table([]), .02, {leap() {}, land() {}, crouch() {}, hunt() {}}), step = () => { spider.update(1 / 60, hero, [], 1); return Math.hypot(spider.pos.x, spider.pos.z) }
+    spider.reset(Math.sin(from) * .15, Math.cos(from) * .15, from + Math.PI); spider.set('crouch', .4); for (let i = 0; i < 120 && spider.state !== 'pounce'; i++) step(); assert.equal(spider.state, 'pounce', 'it leaps'); return {hero, spider, step}
+  }
+  for (const from of [0, 2.2, 4.4]) {
+    let bite = 0; const {hero, spider, step} = leaping(from); while (!spider.caught(hero) && bite < 60) { step(); bite++ } assert.ok(bite > 10 && bite < 60, 'it would have bitten')
+    for (const early of [1, 3, 6, 10, 15, bite]) {
+      const {hero, spider, step} = leaping(from), at = `from ${from}, ${early} pictures before the bite`, look = new T.Vector3(); let near = 1, turned = 0, was = 1; for (let i = 0; i < bite - early; i++) was = step()
+      look.copy(spider.forward).setY(0); spider.leave(-.8, -.42, hero); for (let i = 0; i < 480 && spider.state !== 'away'; i++) { near = Math.min(near, step()); if (spider.body.mode === 'air') turned = Math.max(turned, look.angleTo(spider.forward.clone().setY(0))) }
+      assert.ok(near > Math.min(.04, was - .003), `${at}: ${(near * 1000).toFixed(0)} mm, it was at ${(was * 1000).toFixed(0)}`); assert.ok(turned < .5, `${at}: it turns round in the air`); assert.equal(spider.state, 'away', at)
+    }
+  }
 })

@@ -110,15 +110,16 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
           if(deep<=0.){open=at;ahead=true;continue;}
           if(deep<step1*1.6+.004){
             float lo=was,hi=t;for(int k=0;k<5;k++){float m=(lo+hi)*.5;q=screen*vec4(p+d*m,1.);at=q.xy/q.w*.5+.5;deep=q.w-metres(texture2D(depth,at).x);if(deep>0.)hi=m;else lo=m;}
-            if(abs(deep)<.0007+step1*.12)open=at;
-            // It went behind the edge of something, a match for instance, and what is there cannot be seen from here. What can be seen right beside that edge stands in for it.
-            else if(ahead){q=screen*vec4(p+d*lo,1.);at=q.xy/q.w*.5+.5;vec2 back=open-at;open=at+back*min(1.,3./max(length(back/pixel),.001));}
-            break;
+            if(abs(deep)<.0007+step1*.12){open=at;break;}
+            // It went behind the edge of something, and what is there cannot be seen from here. What can be seen right beside that edge stands in for it,
+            // unless the ray comes out again on the other side: a match is thin, and the ray goes on behind it.
+            if(ahead){q=screen*vec4(p+d*lo,1.);at=q.xy/q.w*.5+.5;vec2 back=open-at;open=at+back*min(1.,3./max(length(back/pixel),.001));}
           }
           ahead=false;
         }
-        at=open;
-        if(hit>0.){vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*.9*t/(far+t),.045);
+        // It fades where the ray itself comes near the edge of the picture, also when something else stands in for what it met.
+        vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);at=open;
+        if(hit>0.){float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*.9*t/(far+t),.045);
           // One ray in a hundred meets a small lamp far away, and that would be a bright dot in the varnish. So each looks around a little where it ends.
           int looks=smear>.004?6:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+.5)/6.);o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
             vec4 air=texture2D(fog,o);vec3 g=texture2D(frame,o).rgb*air.a+air.rgb;got+=g*min(1.,most/max(g.r,max(g.g,max(g.b,.001))));}
