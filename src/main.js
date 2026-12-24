@@ -23,8 +23,9 @@ import {printSpines} from './spines.js'
 import {MATCHES, REACH, SAFE, START, blank, points, rules} from './rules.js'
 import {createFilm} from './film.js'
 import {breath, createFar, glow} from './far.js'
+import {REMIX} from './remix.config.js'
 
-const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
+const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils, {texts} = REMIX
 const query = new URLSearchParams(location.search), coarse = matchMedia('(pointer:coarse)').matches, FREE = query.has('film') || import.meta.env.DEV && query.has('test')
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .0035, 14), sky = createSun(), {sun: moon, close} = sky
 const game = Object.assign(blank(), {screen: 'loading'}), audio = createAudio()
@@ -39,7 +40,7 @@ function menu(kind, a, b, text, label, results) {
   const r = $('#results'); if (results) r.innerHTML = results.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); r.classList.toggle('on', !!results)
 }
 function set() {
-  Object.assign(game, blank()); fires.out(); sweep.value = -2; hero.reset(START.x, START.z, START.yaw); hunter.place(...(camera.aspect < .8 ? [-.415, -.19, 0] : [-.262, -.172, -.5])); hunter.wake(2.6); hero.match.burn(1, true); flame.set(0)
+  Object.assign(game, blank()); fires.out(); sweep.value = -2; hero.reset(START.x, START.z, START.yaw); hunter.place(...(camera.aspect < .8 ? REMIX.hunter.starts.tall : REMIX.hunter.starts.wide)); hunter.wake(REMIX.hunter.firstWait); hero.match.burn(1, true); flame.set(0)
   for (const m of spare) m.taken = false; cam.yaw = START.yaw + Math.PI; cam.pitch = .06; cam.cut(); lights(0); lens.forget()
 }
 // Before the first round: beside the box, with a match that is already burning. A phone that is turned gets the other picture.
@@ -50,11 +51,11 @@ function begin() {
   if (!awake || game.screen === 'play') return
   if (game.screen === 'pause') { screen('play'); hands.lock(); return }
   if (loud && !audio.on) audio.toggle()
-  set(); screen('play'); hands.lock(); strike(); hint(coarse ? 'Left thumb walks, right thumb looks' : 'WASD to walk, mouse to look', 3600)
+  set(); screen('play'); hands.lock(); strike(); hint(coarse ? texts.startTouch : texts.start, 3600)
 }
 function strike() { game.burning = 1; game.left = 1; flame.kick(24); audio.play('strike'); sparks.burst(hero.match.tip(tip), 26, .8); cam.kick = 3 }
 // Next to a lit candle it breaks off before it leaps (hunter.js). A leap already in the air still lands.
-function pause() { if (game.screen === 'play' && !game.over) menu('pause', 'Hold', 'on', 'It will not pounce by candlelight.', 'Go on') }
+function pause() { if (game.screen === 'play' && !game.over) menu('pause', 'Hold', 'on', texts.pause, 'Go on') }
 // The button says what will be heard. A browser stays silent until something is pressed, so the sound itself comes on with the first match.
 let loud = true; try { loud = localStorage.getItem('midnight-snack-sound') !== 'off' } catch {}
 function told() { const b = $('#sound'); b.setAttribute('aria-pressed', loud); b.setAttribute('aria-label', loud ? 'Turn sound off' : 'Turn sound on') }
@@ -69,12 +70,12 @@ if (window.OWA?.open) $('#maker').onclick = e => { e.preventDefault(); OWA.open(
 let peeked = false // has whoever plays found out how to look back?
 const events = {
   hello() { audio.play('hello') },
-  hunt() { if (!coarse && !peeked) hint('It is right behind you. Hold C to look', 2600) },
-  crouch() { hero.guard.startle(); audio.play('crouch'); if (game.taught < 2) hint(coarse ? 'It is about to jump. Roll!' : 'It is about to jump. Space to roll!', 1500); game.alarm = 1 },
-  leap() { audio.play('leap'); if (game.won) return; game.alarm = 1; if (game.screen === 'play') game.slow = .42 },
+  hunt() { if (!coarse && !peeked) hint(texts.chase, 2600) },
+  crouch() { hero.guard.startle(); audio.play('crouch'); if (game.taught < 2) hint(coarse ? texts.warningTouch : texts.warning, 1500); game.alarm = 1 },
+  leap() { audio.play('leap'); if (game.won) return; game.alarm = 1; if (game.screen === 'play') game.slow = REMIX.look.leapSlowMotion },
   land(at) {
     audio.play('land'); const d = at.distanceTo(hero.pos); cam.shake = Math.max(cam.shake, clamp(1.1 - d * 3.2, .15, 1)); for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28 + Math.random() * .3, r = .7 + Math.random() * .6; puffs.puff(tmp.set(at.x + Math.cos(a) * .018, .002, at.z + Math.sin(a) * .018), tmp2.set(Math.cos(a) * .06 * r, .009 * r, Math.sin(a) * .06 * r), .004, .02 * r, 1.1, .3, 1) }
-    if (game.screen === 'play' && !game.over && hero.safe > 0 && d < .06) { game.dodged++; game.taught++; audio.play('dodge'); game.slow = .5 }
+    if (game.screen === 'play' && !game.over && hero.safe > 0 && d < .06) { game.dodged++; game.taught++; audio.play('dodge'); game.slow = REMIX.look.dodgeSlowMotion }
   }
 }
 // Where the player wants to go, in the kitchen: forward is away from the lens.
@@ -82,24 +83,24 @@ function direct() { hands.way(input); const s = Math.sin(cam.yaw), c = Math.cos(
 function bitten() {
   if (hero.safe > 0 || game.over) return
   game.lives--; cam.shake = 1; sparks.burst(hero.tip, 30, 1.4)
-  if (game.lives > 0) { hero.hurt(hunter.pos); game.left = Math.max(.12, game.left - .3); audio.play('hurt'); hint('It got a taste. Once more and you are breakfast', 2600); hunter.strike = false }
+  if (game.lives > 0) { hero.hurt(hunter.pos); game.left = Math.max(.12, game.left - REMIX.match.biteCost); audio.play('hurt'); hint(texts.bitten, 2600); hunter.strike = false }
   else { hero.die(hunter.pos); game.over = 1e-6; game.burning = .4; audio.play('eaten'); hunter.strike = false; hunter.set('feast', 9); hint('') }
 }
 function finish() {
   const won = game.won, time = game.time, best = store.get(), top = won && (!best || time < best); if (top) store.set(time)
   if (won) window.OWA?.score?.(points(game), {unit: 'pts'})
   const clockText = t => t.toFixed(1) + ' s'
-  menu('over', won ? 'Sweet' : 'Midnight', won ? 'dreams' : 'snack', won ? 'Every light is on. It only wanted to get warm.' : game.lit ? 'You were crunchy. ' + ['', 'Two candles to go.', 'One candle to go.'][game.lit] : 'You were crunchy. Watch its front legs: when they go up, roll.', won ? 'Once more' : 'Strike another match', [[top ? 'Best time' : 'Time', clockText(time)], ...(best && !top ? [['Best', clockText(best)]] : []), ['Dodged', game.dodged], ['Candles', game.lit + ' of 3']])
+  menu('over', won ? 'Sweet' : 'Midnight', won ? 'dreams' : 'snack', won ? texts.won : texts.lost + ' ' + [texts.lostNoCandle, texts.lostOneCandle, texts.lostTwoCandles][game.lit], won ? 'Once more' : 'Strike another match', [[top ? 'Best time' : 'Time', clockText(time)], ...(best && !top ? [['Best', clockText(best)]] : []), ['Dodged', game.dodged], ['Candles', game.lit + ' of 3']])
 }
 const teaReach = () => fires.teas.map(t => (t.reach = SAFE, t))
 function play(dt, real) {
   if (game.over) { game.over += real; if (game.won) return won(dt, real); if (game.over > 2.7) finish(); return }
   const said = rules(game, dt, {fast: hands.sprint() && hero.speed > .09, rolling: hero.state === 'roll', near: fires.teas.some(t => t.on && t.at.distanceTo(hero.pos) < REACH * 1.5)})
-  if (said === 'low') hint('Your match is almost gone. Find another', 2600); if (said === 'out') { audio.play('out'); hint('In the dark it is not afraid. Find a match!', 3200); for (let i = 0; i < 6; i++) puffs.puff(hero.tip, tmp2.set((Math.random() - .5) * .004, .014 + i * .002, 0), .0012, .008, 1.8, .4) }
+  if (said === 'low') hint(texts.matchLow, 2600); if (said === 'out') { audio.play('out'); hint(texts.matchOut, 3200); for (let i = 0; i < 6; i++) puffs.puff(hero.tip, tmp2.set((Math.random() - .5) * .004, .014 + i * .002, 0), .0012, .008, 1.8, .4) }
   if (hero.state === 'move') for (const m of spare) if (!m.taken && Math.hypot(m.at.x - hero.pos.x, m.at.z - hero.pos.z) < .016 && game.left < .9) { m.taken = true; audio.play('pick'); strike() }
   fires.teas.forEach((t, i) => {
     if (t.on || !game.burning) return; const d = Math.hypot(t.at.x - hero.pos.x, t.at.z - hero.pos.z)
-    if (d < REACH && hero.state === 'move') { hero.reach(t.at); game.target = i } else if (hero.state === 'light' && game.target === i && hero.since > .4) { fires.light(i); game.lit++; lights(game.lit); game.left = 1; audio.play('light', game.lit); sparks.burst(tmp.copy(t.at).setY(t.at.y + .003), 46, 1.5); cam.shake = .22; cam.kick = -4; hunter.flee(t.at); hunter.anger += .3; if (game.lit === 1) hint('It stays out of candlelight. Two more', 3200); if (game.lit === 3) { game.won = true; game.over = 1e-6; hint(''); const {seat, door, path} = ending.begin(hero, i, hunter.pos); hunter.settle(seat, t.at, door, ending.unseen, path) } }
+    if (d < REACH && hero.state === 'move') { hero.reach(t.at); game.target = i } else if (hero.state === 'light' && game.target === i && hero.since > .4) { fires.light(i); game.lit++; lights(game.lit); game.left = 1; audio.play('light', game.lit); sparks.burst(tmp.copy(t.at).setY(t.at.y + .003), 46, 1.5); cam.shake = .22; cam.kick = -4; hunter.flee(t.at); hunter.anger += REMIX.hunter.angerPerCandle; if (game.lit === 1) hint(texts.firstCandle, 3200); if (game.lit === 3) { game.won = true; game.over = 1e-6; hint(''); const {seat, door, path} = ending.begin(hero, i, hunter.pos); hunter.settle(seat, t.at, door, ending.unseen, path) } }
   })
   if (!game.won && hunter.caught(hero)) bitten()
 }
@@ -151,7 +152,7 @@ function tick(real) {
   dust.time.value = breath.value = clock; litter(fires.match.position); glow.value = 1 + 1.2 * fires.fairy; dust.map.value = moon.shadow.map?.texture; dust.matrix.value.copy(moon.shadow.matrix); hairScreen.value.set(...lens.size()); mirror.gaze.value.set(Math.sin(clock * 3.3) * .05, 0)
   tmp.subVectors(camera.position, hunter.eyes); eyesight.update(tmp.length() < .3 && tmp.normalize().dot(hunter.forward) > 0); draw(real)
 }
-const EXPOSURE = Number(query.get('ev')) || 2.1
+const EXPOSURE = Number(query.get('ev')) || REMIX.look.exposure
 function draw(real) {
   dawn = Math.min(1, dawn + real / 1.6); close.shadow.radius = (turn.value + 1) % 32; const lost = game.over && !game.won ? smoothstep(game.over, .4, 2.6) : 0, clear = Math.max(fires.fairy, game.won ? smoothstep(game.over, .7, 3) : 0) // up there it is a long way through the mist, so it lifts
   lens.render({time: clock, near: cam.near, far: cam.back, aperture: cam.open, fade: Math.max(1 - smoothstep(dawn, 0, 1), film?.fade || 0), exposure: EXPOSURE * iris * (1 - .45 * lost), grey: lost * .55, cold: 1 - .8 * fires.fairy, mist: 1 - .86 * clear, cast: [{root: hero.rig, solid: hero.solid, wide: .036, up: .02}, {root: hunter.spider.root, solid: hunter.solid, wide: .075}]})

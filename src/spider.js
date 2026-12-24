@@ -5,6 +5,7 @@ import {grow, furMesh, wind, puff} from './hair.js'
 import {FILLED, crushable, folding, folded, flattened, bendTo, mix, pose as posed, BLOW, LIFTED} from './crushed.js'
 import {lit} from './light.js'
 import {mirror, mirrorGLSL} from './mirror.js'
+import {REMIX} from './remix.config.js'
 
 const V = T.Vector3, {clamp, lerp, smoothstep} = T.MathUtils
 export const RIDE = 5.2 // body centre above the surface, mm
@@ -12,8 +13,8 @@ const seeded = seed => () => ((seed = Math.imul(seed ^ seed >>> 15, 1 | seed)), 
 
 // Foot positions in the air for each leg pair, front to back, mm.
 const PUSH = [[7.4, 1.6, 13], [10.6, .4, 7.4], [10, -4.4, -6.5], [8.8, -4.8, -12]], REACH = [[6.6, -.4, 17.2], [11.2, -1.6, 10.2], [10.4, -2.6, -6.4], [8.6, -2.4, -12.8]], TOUCH = [[7, -5.4, 14.2], [11.4, -6, 7.4], [10.6, -6, -1], [8.6, -5.6, -8.5]]
-const INK = new T.Color(.018, .014, .013), SMOKE = new T.Color(.075, .058, .05)
-const RUST = new T.Color(.42, .125, .03), CREAM = new T.Color(.82, .71, .56), WHITE = new T.Color(.92, .88, .82)
+const {hunter} = REMIX, INK = new T.Color(...hunter.coatColor), SMOKE = new T.Color(...hunter.coatColor2)
+const RUST = new T.Color(...hunter.faceColor), CREAM = new T.Color(...hunter.paleColor), WHITE = new T.Color(...hunter.spotColor)
 
 // ---------- shapes ----------
 // Body volumes are deformed spheres, so skin, fur roots and colour agree.
@@ -118,7 +119,7 @@ function jawPoint(s, a, t, out) {
 }
 function jawShape(s) {
   const across = 36, down = 30, p = [], uv = [], colour = [], index = [], v = new V(), c = new T.Color()
-  const green = new T.Color(0x12a06a), teal = new T.Color(0x0b7f8a), dark = new T.Color(0x120a07)
+  const green = new T.Color(hunter.jawColors[0]), teal = new T.Color(hunter.jawColors[1]), dark = new T.Color(0x120a07)
   for (let j = 0; j <= down; j++) for (let i = 0; i <= across; i++) {
     const t = j / down; jawPoint(s, i / across * Math.PI * 2, t, v); p.push(v.x, v.y, v.z); uv.push(i / across * 3, t)
     c.copy(green).lerp(teal, smoothstep(t, .3, .75)).lerp(dark, Math.max(1 - smoothstep(t, .2, .42), smoothstep(t, .8, .93))); colour.push(c.r, c.g, c.b)

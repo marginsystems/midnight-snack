@@ -5,6 +5,7 @@ import * as T from 'three'
 import {CORDS, LONG} from './spines.js'
 import {LAMPS} from './lamps.js'
 import {FINE} from './phone.js'
+import {REMIX} from './remix.config.js'
 
 // Two sun shadow maps. Light 0 covers the whole kitchen and is drawn once.
 // Light 1 follows the spider at a tenth of a millimetre per texel. It adds no
@@ -140,7 +141,7 @@ function flat(rgba) {
   return t
 }
 // The colour of a candle flame in this night: next to blue moonlight it reads as gold.
-export const WARM = [1, .5, .155]
+export const WARM = REMIX.match.lightColor
 // And the moonlight that comes back off the walls is drawn a little further from it.
 export const NIGHT = [.74, .97, 1.14]
 export const fires = {

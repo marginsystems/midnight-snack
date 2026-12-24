@@ -3,6 +3,7 @@ import * as T from 'three'
 import {FIRE, WARM, field, fires, lit, mixProbes, turn} from './light.js'
 import {ACTORS} from './lens.js'
 import {LOOK} from './phone.js'
+import {REMIX} from './remix.config.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
 const TALL = 2.6 // the tall candles light the whole kitchen, so they are brighter than in the bake
@@ -123,7 +124,7 @@ export function createFires(scene, level) {
       // With the string of bulbs on nobody needs the light of the farthest candle. It hangs over the lens instead, or whoever sits before the flame would be a dark shape.
       if (fairy > .001) { const l = rest[rest.length - 1], k = smoothstep(fairy, 0, .9); l.position.lerp(over.copy(camera.position).lerp(near, .2).setY(.12), k); l.intensity = lerp(l.intensity, .032, k) }
       fires.nearest.value.set(0, 0, 0).setComponent(order[0], teas[order[0]].on ? 1 : 0)
-      match.intensity = burning * .0125 * (1 + wobble(time * 1.3, 1) * 1.1); match.position.x += wobble(time, 11) * .004; match.position.z += wobble(time, 13) * .004; match.position.y += wobble(time * 1.1, 17) * .003
+      match.intensity = burning * REMIX.match.light * (1 + wobble(time * 1.3, 1) * 1.1); match.position.x += wobble(time, 11) * .004; match.position.z += wobble(time, 13) * .004; match.position.y += wobble(time * 1.1, 17) * .003
       mixProbes(teas.map(t => t.level), fairy * 2.8, talls.reduce((s, t) => s + t.level, 0) / 3 * TALL)
     }
   }

@@ -13,6 +13,7 @@ import {createCape} from './cape.js'
 import {createNightcap} from './nightcap.js'
 import {createGuard} from './guard.js'
 import {ACTORS, SHADE} from './lens.js'
+import {REMIX} from './remix.config.js'
 
 const V = T.Vector3, {clamp, damp, lerp} = T.MathUtils, UP = new V(0, 1, 0)
 // Nobody walks through a spider. They slide along it, and whoever runs right into it goes round on one side.
@@ -22,7 +23,7 @@ export function bump(pos, vel, {at, r}, dt) {
 }
 export const TALL = .0254, SIZE = TALL / 1.8 // metres, and how much smaller than a person
 const CLIPS = ['Idle_Loop', 'Crouch_Idle_Loop', 'Idle_Torch_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Roll', 'Interact', 'Hit_Chest', 'Death_Knockback']
-export const JOG = .074, SPRINT = .118, DODGE = {time: .56, far: .072}
+export const JOG = REMIX.player.walkSpeed, SPRINT = REMIX.player.runSpeed, DODGE = {time: REMIX.player.rollSeconds, far: REMIX.player.rollDistance}
 const FAT = .0042, KNEE = .0052, EDGE = [.846, .466] // the body is a capsule, and what is lower than the knee is stepped on
 
 export async function loadHero() {
@@ -31,7 +32,7 @@ export async function loadHero() {
 }
 
 // One cloth texture for the whole outfit, dyed piece by piece.
-const DYE = {Body: [.5, .032, .022, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
+const DYE = {Body: [...REMIX.player.shirtColor, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
 function dyed(material, [r, g, b, amount]) {
   const m = lit(material.clone(), {bounceScale: 1.25, spill: .55, edge: 2.4}), before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {

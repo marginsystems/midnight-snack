@@ -4,9 +4,10 @@ import * as T from 'three'
 import {lit} from './light.js'
 import {ACTORS} from './lens.js'
 import {furMesh, grow} from './hair.js'
+import {REMIX} from './remix.config.js'
 
 const V = T.Vector3, {lerp} = T.MathUtils
-export const FLEECE = [.25, .235, .215] // white wool. Any paler and it burns out beside the match
+export const FLEECE = REMIX.player.woolColor // white wool. Any paler and it burns out beside the match
 // From the brim up to where the tip starts to hang: height, how far to the side and back, how wide and how deep, how much lower at the back.
 const RINGS = [[1.742, 0, -.008, .087, .107, .3], [1.776, .001, -.01, .087, .105, .2], [1.806, .004, -.014, .077, .092, .1], [1.834, .011, -.022, .062, .072, 0]]
 const TOP = [.03, 1.874, -.044], LINK = .066, LINKS = 5, WIDE = [.053, .047, .04, .031, .022], ROUND = 22, BETWEEN = 3, BOBBLE = .037
@@ -65,7 +66,7 @@ export function createCollar(scene, size) {
 }
 
 function knitted() {
-  const m = lit(new T.MeshStandardMaterial({color: new T.Color(.46, .02, .015), roughness: .85}), {bounceScale: 1.35, spill: .5, edge: 2.4}), before = m.onBeforeCompile
+  const m = lit(new T.MeshStandardMaterial({color: new T.Color(...REMIX.player.nightcapColor), roughness: .85}), {bounceScale: 1.35, spill: .5, edge: 2.4}), before = m.onBeforeCompile
   m.defines = {...m.defines, USE_UV: ''}
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)

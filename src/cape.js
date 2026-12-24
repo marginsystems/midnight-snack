@@ -3,6 +3,7 @@ import * as T from 'three'
 import {lit} from './light.js'
 import {ACTORS} from './lens.js'
 import {FLEECE, createCollar, createHem} from './nightcap.js'
+import {REMIX} from './remix.config.js'
 const V = T.Vector3, {lerp} = T.MathUtils, W = 13, H = 17, n = W * H, ALONG = .62, JERK = .88
 export function createCape(scene, {left, right, neck, chest, pelvis, legs, arms}, size) {
   const at = new Float32Array(n * 3), was = new Float32Array(n * 3), uv = [], index = [], threads = [], LONG = 1.14 * size, TOP = .43 * size, WIDE = 1.02 * size, STEP = LONG / (H - 1), G = 9.81 * size
@@ -13,7 +14,7 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs, arms}
     if (i < W - 2) threads.push([k, k + 2, wide(j) * 2, .12]); if (j < H - 2) threads.push([k, k + W * 2, STEP * 2, .2]) // it bends, but not like paper
   }
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(at, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index)
-  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(.4, .017, .013), roughness: .8, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 1.3}), before = cloth.onBeforeCompile
+  const cloth = lit(new T.MeshStandardMaterial({color: new T.Color(...REMIX.player.capeColor), roughness: .8, side: T.DoubleSide}), {bounceScale: 1.35, spill: .5, edge: 1.3}), before = cloth.onBeforeCompile
   cloth.defines = {...cloth.defines, USE_UV: ''}
   cloth.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)

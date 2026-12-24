@@ -71,6 +71,10 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 
 It was put together with our free [Three.js skills](https://github.com/marginsystems/threejs-game-rendering) for AI agents.
 
+## Remix it
+
+Tell your AI agent "remix this game, but make the spider a cat". [REMIX.md](REMIX.md) is a short guide written for it: how to run the game, which file builds what, and a cat to paste. The fun numbers, colors and texts are in one file, [src/remix.config.js](src/remix.config.js). How to put your remix on the arcade: [openwebarcade.com/games/midnight-snack/remix](https://openwebarcade.com/games/midnight-snack/remix).
+
 ## Build from source
 
 Use Node.js 22.12 or newer. The baked light and packed models are included, so Blender is only needed to change the scene.

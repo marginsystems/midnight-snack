@@ -2,6 +2,7 @@
 import {DirectionalLight, Vector3} from 'three'
 import {CLOSE} from './light.js'
 import {castSize} from './hair.js'
+import {REMIX} from './remix.config.js'
 
 const UP = new Vector3(0, 1, 0), at = new Vector3()
 export function createSun() {
@@ -17,7 +18,7 @@ export function createSun() {
     // `towards` points at the sun. `look` has the size of both maps.
     rise(towards, energy, look) {
       dir.copy(towards); side.crossVectors(UP, dir).normalize(); top.crossVectors(dir, side)
-      sun.color.setRGB(.44, .67, 1); sun.intensity = energy; sun.castShadow = close.castShadow = true
+      sun.color.setRGB(...REMIX.look.moonColor); sun.intensity = energy; sun.castShadow = close.castShadow = true
       sun.position.copy(dir).multiplyScalar(2.2).add(at.set(0, .1, 0)); sun.target.position.set(0, .1, 0)
       sun.shadow.mapSize.set(look.sun, look.sun); Object.assign(sun.shadow.camera, {left: -1.3, right: 1.3, top: 1, bottom: -1, near: .3, far: 4.4}); sun.shadow.bias = -.00012; sun.shadow.normalBias = .0012; sun.shadow.radius = 1.4
       close.shadow.mapSize.set(look.close, look.close); castSize.value.setScalar(look.close); Object.assign(close.shadow.camera, {near: CLOSE.near, far: CLOSE.far}); close.shadow.bias = -.0004; reach(.055)

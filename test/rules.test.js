@@ -21,7 +21,7 @@ test('the picture rate changes nothing', () => {
 test('a match that is out stays out until another is struck, and the clock goes on', () => { const g = blank(); assert.deepEqual(burn(g, 3), []); assert.equal(g.left, 1); assert.ok(g.time > 2.9) })
 test('quicker, bolder and less bitten is worth more, and winning is always worth something', () => {
   const of = o => points(Object.assign(blank(), {time: 40}, o))
-  assert.ok(of({time: 30}) > of({})); assert.ok(of({dodged: 3}) > of({})); assert.ok(of({lives: 1}) < of({})); assert.ok(of({time: 9999}) >= 100)
+  assert.ok(of({time: 30}) > of({})); assert.ok(of({dodged: 3}) > of({})); assert.ok(of({lives: 1}) < of({lives: 2})); assert.ok(of({time: 9999}) >= 100)
 })
 test('what lies on the table is on the table, and the spare matches are not on top of the start', () => {
   for (const [x, z] of [...MATCHES, [START.x, START.z]]) assert.ok(Math.abs(x) < .8 && Math.abs(z) < .44)
