@@ -9,6 +9,7 @@ import {fitClip} from './motion/fit.js'
 import {lit} from './light.js'
 import {createMatch} from './fire.js'
 import {createCape} from './cape.js'
+import {createNightcap} from './nightcap.js'
 import {createGuard} from './guard.js'
 import {ACTORS} from './lens.js'
 
@@ -29,7 +30,7 @@ export async function loadHero() {
 }
 
 // One cloth texture for the whole outfit, dyed piece by piece.
-const DYE = {Hood: [.62, .035, .022, 1], Body: [.5, .032, .022, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
+const DYE = {Body: [.5, .032, .022, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
 function dyed(material, [r, g, b, amount]) {
   const m = lit(material.clone(), {bounceScale: 1.25, spill: .55, edge: 2.4}), before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {
@@ -42,7 +43,7 @@ function dyed(material, [r, g, b, amount]) {
   m.customProgramCacheKey = () => 'dyed' + [r, g, b]; m.metalness = 0; return m
 }
 
-// Under the hood there is hair, or the forehead would go on up to the crown. Drawn on the head, in locks, down to the ears and the nape.
+// Under the nightcap there is hair, or the forehead would go on up to the crown. Drawn on the head, in locks, down to the ears and the nape.
 function haired(m) {
   const before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {
@@ -56,7 +57,7 @@ function haired(m) {
 
 export function createHero(scene, bvh, kit) {
   const rig = new T.Group(), actor = kit.man.scene; rig.add(actor); scene.add(rig); rig.matrixWorldAutoUpdate = true
-  const face = actor.getObjectByName('Eyes'), pieces = []; kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_')) pieces.push(o) })
+  const face = actor.getObjectByName('Eyes'), pieces = []; kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_') && !/Hood/.test(o.name)) pieces.push(o) }) // a nightcap instead of the hood
   for (const p of pieces) { p.bind(face.skeleton, face.bindMatrix); face.parent.add(p); const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]; if (/Ranger/.test(p.material.name) && dye) p.material = dyed(p.material, dye); else lit(p.material, {bounceScale: 1.2, spill: .6, edge: 2.4}) }
   actor.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.layers.enable(ACTORS); if (!pieces.includes(o)) lit(o.material, {bounceScale: 1.2, spill: .6, edge: 2.4}); if (o.name === 'Head_1') haired(o.material) })
   const clips = Object.fromEntries(CLIPS.map(n => [n, fitClip(kit[n].animations[0], kit[n].scene, actor)])), contact = strideContact(actor)
@@ -77,7 +78,8 @@ export function createHero(scene, bvh, kit) {
   const capsules = [['pelvis', [0, 0, 0], 'spine_03', 3], ['Head', [0, 0, 0], null, 3], ['thigh_l', [0, 0, 0], 'calf_l', 1.7], ['calf_l', [0, 0, 0], 'foot_l', 1.5], ['thigh_r', [0, 0, 0], 'calf_r', 1.7], ['calf_r', [0, 0, 0], 'foot_r', 1.5], ['upperarm_l', [0, 0, 0], 'lowerarm_l', 1.3], ['lowerarm_l', [0, 0, 0], 'hand_l', 1.3], ['upperarm_r', [0, 0, 0], 'lowerarm_r', 1.4], ['lowerarm_r', [0, 0, 0], 'hand_r', 1.5]]
   actor.updateMatrixWorld(true) // the spine has bones in between, so ends are measured and not read off
   s.solid = capsules.map(([on, from, to, r]) => ({on: bone(on), a: new V(...from), b: to ? bone(on).worldToLocal(bone(to).getWorldPosition(new V())) : new V(0, .16, 0), r}))
-  const cape = createCape(scene, {left: bone('upperarm_l'), right: bone('upperarm_r'), neck: bone('neck_01') || head, chest, pelvis: bone('pelvis'), legs: ['l', 'r'].map(k => ['thigh_', 'calf_', 'foot_'].map(o => bone(o + k)))}, SIZE); s.cape = cape; s.solid.push(...cape.solid)
+  const cape = createCape(scene, {left: bone('upperarm_l'), right: bone('upperarm_r'), neck: bone('neck_01') || head, chest, pelvis: bone('pelvis'), legs: ['l', 'r'].map(k => ['thigh_', 'calf_', 'foot_'].map(o => bone(o + k))), arms: ['l', 'r'].map(k => ['upperarm_', 'lowerarm_'].map(o => bone(o + k)))}, SIZE); s.cape = cape; s.solid.push(...cape.solid)
+  const nightcap = createNightcap(scene, {head, chest, skeleton: face.skeleton}, SIZE); s.nightcap = nightcap; s.solid.push(nightcap.solid)
   s.solid.push({on: match.mesh, a: new V(0, .001, 0), b: new V(0, .037, 0), r: 1.6})
 
   // Shoulder, elbow, wrist: `at` is the middle of the wood, `up` its direction, `fingers` where they should point.
@@ -125,7 +127,7 @@ export function createHero(scene, bvh, kit) {
   }
   const face3 = (dir, rate, dt) => { const to = Math.atan2(dir.x, dir.z), off = Math.atan2(Math.sin(to - s.yaw), Math.cos(to - s.yaw)); s.yaw += off * (1 - Math.exp(-rate * dt)); return off }
   return Object.assign(s, {
-    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.aim = 0; s.low = .315; s.drop = 0; s.held = true; swing.set(0, 0, 0); aside.set(0, 0, 0); pole.copy(UP); grip.copy(pos).setY(-9); motion.resetContact(); s.speed = s.spin = 0; s.turning = false; guard.undo(); guard.reset(); cape.reset(); motion.update(1, {resume: true}) },
+    reset(x, z, yaw) { pos.set(x, 0, z); vel.set(0, 0, 0); s.yaw = yaw; s.state = 'move'; s.since = 0; s.safe = 0; s.carry = 1; s.aim = 0; s.low = .315; s.drop = 0; s.held = true; swing.set(0, 0, 0); aside.set(0, 0, 0); pole.copy(UP); grip.copy(pos).setY(-9); motion.resetContact(); s.speed = s.spin = 0; s.turning = false; guard.undo(); guard.reset(); cape.reset(); nightcap.reset(); motion.update(1, {resume: true}) },
     roll(dir) { if (s.state !== 'move') return false; s.state = 'roll'; s.since = 0; s.dir.copy(dir.lengthSq() > .01 ? dir : s.foe && guard.far < .22 ? out() : a.set(Math.sin(s.yaw), 0, Math.cos(s.yaw))).normalize(); s.safe = DODGE.time * .86; motion.strike(clips.Roll, {fade: .07, rate: clips.Roll.duration * .8 / DODGE.time}); return true },
     reach(at) { if (s.state !== 'move') return false; s.state = 'light'; s.since = 0; s.wick.copy(at); s.dir.subVectors(at, pos).setY(0).normalize(); motion.strike(clips.Interact, {fade: .12, rate: 1.35}); return true },
     hurt(from) { s.state = 'hurt'; s.since = 0; s.safe = 1.6; s.dir.subVectors(pos, from).setY(0).normalize(); vel.copy(s.dir).multiplyScalar(.16); motion.strike(clips.Hit_Chest, {fade: .05, rate: .9}) },
@@ -167,7 +169,7 @@ export function createHero(scene, bvh, kit) {
       match.mesh.updateMatrixWorld(true); match.tip(tip)
       // In a roll the match may poke into an apple. Its light stays outside, or the night would go out for a moment.
       s.glow.copy(tip).setY(Math.max(tip.y, .004) + .0036); ray.origin.copy(s.chest); const reach = ray.direction.subVectors(s.glow, s.chest).length(); ray.direction.divideScalar(reach); const wall = bvh.raycastFirst(ray, T.DoubleSide, 0, reach + .003); if (wall) s.glow.copy(s.chest).addScaledVector(ray.direction, Math.max(.002, wall.distance - .003))
-      cape.update(Math.max(dt, 1e-4), s.state === 'roll' || s.state === 'dead' ? 1 : 0)
+      cape.update(Math.max(dt, 1e-4), s.state === 'roll' || s.state === 'dead' ? 1 : 0); nightcap.update(Math.max(dt, 1e-4))
     },
     // What darkens the table under it.
     shade(set) { bone('foot_l').getWorldPosition(a); set(a, .0011); bone('foot_r').getWorldPosition(a); set(a, .0011); set(a.copy(pos).setY(pos.y + .005), .0022) }

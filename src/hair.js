@@ -111,7 +111,7 @@ void main() {
       lamp = pointLights[i];
       { vec3 to = lamp.position - P; float far = length(to); vec3 M = (vec4(to / far, 0.) * viewMatrix).xyz, fire = lamp.color * min(1. / (far * far), 2600.);
         #if UNROLLED_LOOP_INDEX == 0
-          { float round = dot(N, M) * .5 + .5; col += albedo * min(fire, vec3(9.)) * RECIPROCAL_PI * round * round * deep * .16; }
+          { float round = dot(N, M) * .5 + .5; col += albedo * min(fire, vec3(9.)) * RECIPROCAL_PI * round * round * deep * mix(.16, .5, smoothstep(.16, .27, vTint.b)); } // the paler the wool, the further light wanders in it
         #endif
         #if UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS
           fire *= coatFire(pointShadowMap[i], pointLightShadows[i].shadowMapSize, turn, .0026, vPointShadowCoord[i].xyz, pointLightShadows[i].shadowCameraNear, pointLightShadows[i].shadowCameraFar);

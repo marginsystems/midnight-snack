@@ -152,8 +152,8 @@ function tick(real) {
 }
 const EXPOSURE = Number(query.get('ev')) || 2.1
 function draw(real) {
-  dawn = Math.min(1, dawn + real / 1.6); close.shadow.radius = (turn.value + 1) % 32; const lost = game.over && !game.won ? smoothstep(game.over, .4, 2.6) : 0
-  lens.render({time: clock, near: cam.near, far: cam.back, aperture: cam.open, fade: Math.max(1 - smoothstep(dawn, 0, 1), film?.fade || 0), exposure: EXPOSURE * iris * (1 - .45 * lost), grey: lost * .55, cold: 1 - .8 * fires.fairy, mist: 1 - .8 * fires.fairy, cast: [{root: hero.rig, solid: hero.solid, wide: .036, up: .02}, {root: hunter.spider.root, solid: hunter.solid, wide: .075}]})
+  dawn = Math.min(1, dawn + real / 1.6); close.shadow.radius = (turn.value + 1) % 32; const lost = game.over && !game.won ? smoothstep(game.over, .4, 2.6) : 0, clear = Math.max(fires.fairy, game.won ? smoothstep(game.over, .7, 3) : 0) // up there it is a long way through the mist, so it lifts
+  lens.render({time: clock, near: cam.near, far: cam.back, aperture: cam.open, fade: Math.max(1 - smoothstep(dawn, 0, 1), film?.fade || 0), exposure: EXPOSURE * iris * (1 - .45 * lost), grey: lost * .55, cold: 1 - .8 * fires.fairy, mist: 1 - .86 * clear, cast: [{root: hero.rig, solid: hero.solid, wide: .036, up: .02}, {root: hunter.spider.root, solid: hunter.solid, wide: .075}]})
 }
 let last = 0, faults = 0, lost = false
 function loop(now) {

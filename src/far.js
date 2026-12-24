@@ -1,10 +1,9 @@
 // The other end of the room. It is always out of focus, so it only has to shine in the right places: a Christmas tree
 // with its lights on, a door left ajar with a wreath on it, fairy lights along the walls, a lamp between the jam jars, the
-// clock on the fridge. Without them there would be nothing but a dark wall behind the flame as soon as the window is out
+// light in the hood of the cooker. Without them there would be nothing but a dark wall behind the flame as soon as the window is out
 // of the picture.
 import * as T from 'three'
-import {lit} from './light.js'
-import {DOOR, NIGHT, SHELF, TANK, TREE} from './lamps.js'
+import {DOOR, HOOD, NIGHT, SHELF, TANK, TREE} from './lamps.js'
 
 const V = T.Vector3, {lerp} = T.MathUtils, WALL = {left: -1.75, right: 1.75, far: 2.3, floor: -.76}
 const FRIDGE = {z: 1.42, wide: .62, deep: .3, high: 1.72}
@@ -31,11 +30,30 @@ function tree() {
     const t = ((i + .5) / n) ** 1.35, y = lerp(TREE.from + .05, TREE.to - .05, t), a = i * 2.39996 + lot() * .7, r = round(y) * (.92 + .16 * lot()), k = lot(), [, color] = KINDS.find(([to]) => k < to)
     bulbs.push({at: new V(TREE.x + Math.cos(a) * r, y - .03 * lot(), TREE.z + Math.sin(a) * r), color, power: .55 + .9 * lot()})
   }
-  // Branches in rings that hang down a little, each lit by the bulbs around it.
-  const at = [], tint = [], p = new V(), light = q => { let r = .0016, g = .0046, b = .0052; for (const o of bulbs) { const k = .00009 * o.power / (q.distanceToSquared(o.at) + .0009); r += o.color[0] * k * .42; g += o.color[1] * k * .95; b += o.color[2] * k * .55 } return [r, g, b] }
+  // The dark inside of it: rings that hang down a little. Hardly any light gets in there.
+  const at = [], tint = [], p = new V(), light = q => { let r = .0012, g = .0034, b = .0036; for (const o of bulbs) { const k = .00016 * o.power / (q.distanceToSquared(o.at) + .0009); r += o.color[0] * k * .4; g += o.color[1] * k * 1.05 + o.color[0] * k * .14; b += o.color[2] * k * .5 } return [r, g, b] }
+  const spot = (q, k) => { at.push(q.x, q.y, q.z); tint.push(...light(q).map(v => v * k)) }
   for (let ring = 0; ring < 13; ring++) {
-    const y = lerp(TREE.from, TREE.to - .1, ring / 12), r = round(y) * 1.04, high = .2, count = 34, rim = Array.from({length: count}, (_, i) => { const a = (i + lot() * .5) / count * Math.PI * 2, far = r * (i % 2 ? .74 : 1) * (.88 + .2 * lot()); return new V(TREE.x + Math.cos(a) * far, y - .05 * lot(), TREE.z + Math.sin(a) * far) })
-    for (let i = 0; i < count; i++) for (const q of [p.set(TREE.x, y + high, TREE.z), rim[(i + 1) % count], rim[i]]) { at.push(q.x, q.y, q.z); tint.push(...light(q)) }
+    const y = lerp(TREE.from, TREE.to - .1, ring / 12), r = round(y) * .86, high = .2, count = 34, rim = Array.from({length: count}, (_, i) => { const a = (i + lot() * .5) / count * Math.PI * 2, far = r * (i % 2 ? .74 : 1) * (.88 + .2 * lot()); return new V(TREE.x + Math.cos(a) * far, y - .05 * lot(), TREE.z + Math.sin(a) * far) })
+    for (let i = 0; i < count; i++) for (const q of [p.set(TREE.x, y + high, TREE.z), rim[(i + 1) % count], rim[i]]) spot(q, .16)
+  }
+  // Its boughs: each hangs down from the trunk, turns up at the tip and has twigs on both sides. They have a row of numbers of their own.
+  let own = 71; const mine = () => (own = own * 16807 % 2147483647) / 2147483647, a0 = new V(), a1 = new V(), a2 = new V(), balls = []
+  for (let tier = 0; tier < 18; tier++) {
+    const y = lerp(TREE.from + .02, TREE.to - .09, (tier / 17) ** .94), count = Math.round(lerp(17, 6, tier / 17)), begin = mine() * 6.28
+    for (let b = 0; b < count; b++) {
+      const a = begin + (b + mine() * .55) / count * Math.PI * 2, long = round(y) * (.86 + .3 * mine()) + .035, drop = long * (.26 + .2 * mine()), on = (u, to) => to.set(TREE.x + Math.cos(a) * long * u, y + .06 - drop * u + long * .16 * u ** 4, TREE.z + Math.sin(a) * long * u), many = Math.round(lerp(13, 7, tier / 17))
+      for (let i = 0; i < many; i++) for (const side of [-1, 1]) {
+        const u = lerp(.3, .97, (i + mine() * .6) / many), out = a + side * (.95 - .45 * u) * (.8 + .4 * mine()), far = long * .42 * (1.2 - .75 * u) * (.75 + .5 * mine()), wide = .011 + .013 * mine(), k = .3 + 1.5 * mine() ** 2
+        on(u, a0); on(Math.min(1, u + wide / long), a1); a2.copy(a0).add(p.set(Math.cos(out) * far, -far * (.22 + .3 * mine()), Math.sin(out) * far)); spot(a0, .4 * k); spot(a1, .7 * k); spot(a2, 1.35 * k)
+      }
+      on(.9, a0); on(.95, a1); a1.y += .012; on(1.12, a2); spot(a0, .8); spot(a1, .9); spot(a2, 1.5); if (mine() < .2 && tier < 16) balls.push(on(.93, new V()).add(p.set(0, -.035, 0)))
+    }
+  }
+  // Glass balls, red and gold: dark, with one bright spot where the lamps are.
+  for (const c of balls) {
+    const ball = new T.SphereGeometry(.017 + .008 * mine(), 10, 7).toNonIndexed(), q = ball.attributes.position, l = light(c), sum = Math.min(.16, l[0] + l[1] + l[2]), hue = mine() < .6 ? [1, .06, .03] : [1, .55, .14], to = p.set(-TREE.x, .5, -TREE.z).normalize()
+    for (let i = 0; i < q.count; i++) { a0.fromBufferAttribute(q, i); const n = a0.dot(to) / a0.length(), k = sum * (.35 + .9 * Math.max(0, n)), hot = 5 * sum * Math.max(0, n) ** 40; at.push(c.x + a0.x, c.y + a0.y, c.z + a0.z); tint.push(...hue.map(v => v * k + hot)) }
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); g.setAttribute('color', new T.Float32BufferAttribute(tint, 3)); root.add(new T.Mesh(g, new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide})))
   root.add(shining(bulbs, {value: 1}))
@@ -77,16 +95,53 @@ function garland() {
   for (let i = 0; i < 24; i++) { const a = (i + .3 * lot()) / 24 * Math.PI * 2, far = WREATH.r + (lot() - .5) * .03; bulbs.push({at: new V(WREATH.x + Math.cos(a) * far, WREATH.y + Math.sin(a) * far, WREATH.z - .05), color: warm(), power: .3 + .25 * lot()}) }
   const left = WALL.left + .03, right = WALL.right - .03
   hang([left, 1.02, .08], [left, .96, -.98], .24, .1, .4); hang([right, .98, -.98], [right, 1.0, -.1], .2, .1, .34); hang([right, 1.0, -.1], [right, .97, .84], .22, .1, .4)
+  const fx = WALL.left + FRIDGE.deep + .02, fy = WALL.floor + FRIDGE.high; hang([fx, fy - .02, FRIDGE.z - .29], [fx, fy + .01, FRIDGE.z + .29], .13, .07, .3)
   hang([SHELF.x + .13, SHELF.board + .012, .2], [SHELF.x + .13, SHELF.board + .012, .6], .045, .05, .2)
   return shining(bulbs, glow)
 }
 
-// It reads midnight, of course.
+// What stands round the cooker is lit by the lamp in its hood, and by the tree across the room.
+function lamped([r, g, b], gloss = .2, extra = '') {
+  return new T.ShaderMaterial({side: T.DoubleSide, uniforms: {bright: glow}, vertexShader: 'varying vec3 vP,vN;void main(){vec4 p=modelMatrix*vec4(position,1.);vP=p.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: `uniform float bright;varying vec3 vP,vN;
+    void main(){vec3 n=normalize(vN),v=normalize(cameraPosition-vP),c=vec3(${[r, g, b].join()}),sum=vec3(0.);if(dot(n,v)<0.)n=-n;
+      vec3 l=vec3(${HOOD.x},${HOOD.y},${HOOD.z})-vP;float d2=dot(l,l);l/=sqrt(d2);float lamp=max(dot(n,l),0.)*.16/(d2+.02);
+      vec3 t=vec3(${TREE.x},.25,${TREE.z})-vP;t=normalize(t);float tree=max(dot(n,t)*.6+.4,0.);
+      ${extra}
+      sum+=c*(vec3(1.,.56,.24)*lamp*1.5+vec3(1.,.52,.3)*tree*.05*bright+vec3(.02,.028,.045));
+      sum+=${gloss.toFixed(2)}*(mix(vec3(1.),c*1.6,.5)*vec3(1.,.6,.28)*pow(max(dot(reflect(-l,n),v),0.),24.)*.5/(d2+.05)+vec3(1.,.55,.3)*pow(max(dot(reflect(-t,n),v),0.),30.)*.5*bright);gl_FragColor=vec4(sum,1.);}`})
+}
+const turned = (points, n = 22) => new T.LatheGeometry(points.map(([r, y]) => new T.Vector2(r, y)), n)
+
+// Paint like cream, with somebody's drawings on it.
 function fridge() {
-  const root = new T.Group(), {z, wide, deep, high} = FRIDGE, steel = lit(new T.MeshStandardMaterial({color: 0x3a4048, metalness: .6, roughness: .42}), {still: true}), body = new T.Mesh(new T.BoxGeometry(deep, high, wide), steel); body.position.set(WALL.left + deep / 2, WALL.floor + high / 2, z); body.receiveShadow = true; root.add(body)
-  const at = [], bar = (u, v, w, h) => { const x = WALL.left + deep + .003, q = [[u - w, v - h], [u + w, v - h], [u + w, v + h], [u - w, v + h]].map(([a, b]) => [x, .34 + b, z - a]); for (const k of [0, 1, 2, 0, 2, 3]) at.push(...q[k]) }
-  for (const u of [-.066, -.028, .028, .066]) { for (const s of [-1, 1]) { bar(u, s * .024, .0105, .0027); for (const v of [-1, 1]) bar(u + s * .0125, v * .012, .0027, .0095) } } for (const v of [-.011, .011]) bar(0, v, .003, .003)
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(at, 3)); root.add(new T.Mesh(g, new T.MeshBasicMaterial({color: new T.Color(.5, 9, 7.4), side: T.DoubleSide}))); return root
+  const root = new T.Group(), {z, wide, deep, high} = FRIDGE, front = WALL.left + deep, body = new T.Mesh(new T.BoxGeometry(deep, high, wide), lamped([.62, .55, .43], .35)); body.position.set(WALL.left + deep / 2, WALL.floor + high / 2, z)
+  const line = new T.Mesh(new T.BoxGeometry(.004, .012, wide), lamped([.1, .08, .06])); line.position.set(front + .002, .42, z); const grip = (y, h) => { const m = new T.Mesh(new T.CylinderGeometry(.011, .011, h, 8), lamped([.75, .7, .62], 1.6)); m.position.set(front + .035, y, z - wide / 2 + .07); return m }
+  root.add(body, line, grip(.6, .22), grip(.16, .34))
+  for (const [u, y, w, h, c, turn] of [[-.02, .2, .13, .17, [.8, .74, .62], .05], [.13, .14, .1, .13, [.78, .3, .12], -.09], [.11, .3, .09, .08, [.16, .4, .5], .04], [-.1, .02, .1, .12, [.72, .56, .16], .1], [.03, .62, .12, .09, [.7, .12, .1], -.05]]) { const m = new T.Mesh(new T.PlaneGeometry(w, h), lamped(c, 0)); m.position.set(front + .006, y, z - u); m.rotation.set(0, Math.PI / 2, 0); m.rotateZ(turn); root.add(m) }
+  return root
+}
+
+// The cooker in the corner. Somebody left the light on in the hood, so the tiles behind the kettle are the warmest place in the room.
+function cooker() {
+  const root = new T.Group(), {x, y, z} = HOOD, wall = WALL.far - .012, top = WALL.floor + .9, put = (geometry, material, X, Y, Z, turn) => { const m = new T.Mesh(geometry, material); m.position.set(X, Y, Z); if (turn) m.rotation.set(...turn); root.add(m); return m }
+  const right = DOOR.x - DOOR.wide / 2 - .1, left = WALL.left + .01, tiles = lamped([.66, .6, .5], .5, `
+      // Every tile a little different, and dark between them.
+      vec2 q=vec2(vP.x,vP.y-${top.toFixed(3)})/.1,cell=floor(q),f=abs(fract(q)-.5);float own=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);c*=mix(.72,1.12,own)*(1.-.6*smoothstep(.44,.48,max(f.x,f.y)));if(own>.86)c=mix(c,vec3(.12,.24,.34),.7);n=normalize(n+vec3(own-.5,fract(own*7.)-.5,0.)*.09);`)
+  put(new T.PlaneGeometry(right - left, y + .06 - top), tiles, (left + right) / 2, (top + y + .06) / 2, wall)
+  // The hood: a slope of steel, a flue, and two lamps under it.
+  const steel = lamped([.2, .2, .21], .5), slope = new T.CylinderGeometry(.13, .43, .19, 4, 1); slope.rotateY(Math.PI / 4); const cap = put(slope, steel, x, y + .15, wall - .17); cap.scale.z = .56; put(new T.BoxGeometry(.2, .8, .18), steel, x, y + .64, wall - .1); put(new T.BoxGeometry(.61, .035, .345), steel, x, y + .04, wall - .17)
+  for (const u of [-.14, .14]) put(new T.SphereGeometry(.026, 10, 6), new T.MeshBasicMaterial({color: new T.Color(12, 6.2, 2.3)}), x + u, y + .018, wall - .2)
+  // Black enamel, a warm window, and a cloth over the rail.
+  const front = wall - .31; put(new T.BoxGeometry(.6, .9, .3), lamped([.05, .045, .045], .8), x, top - .45, wall - .15); put(new T.PlaneGeometry(.42, .27), new T.MeshBasicMaterial({color: new T.Color(.95, .34, .075), side: T.DoubleSide}), x, top - .37, front - .003); put(new T.CylinderGeometry(.009, .009, .5, 8), lamped([.8, .74, .66], 1.6), x, top - .17, front - .04, [0, 0, Math.PI / 2])
+  for (let i = 0; i < 5; i++) put(new T.CylinderGeometry(.02, .022, .03, 10), lamped([.75, .7, .62], 1.4), x - .2 + i * .1, top - .07, front - .015, [Math.PI / 2, 0, 0])
+  put(new T.PlaneGeometry(.13, .24), lamped([.62, .09, .06], 0), x + .13, top - .29, front - .055)
+  // A kettle, a pot, and pans on a rail.
+  const red = lamped([.5, .035, .025], 1.4), copper = lamped([.82, .33, .14], 2.2), iron = lamped([.05, .05, .055], 1), stand = wall - .17
+  put(turned([[0, 0], [.092, 0], [.102, .03], [.09, .09], [.05, .125], [.02, .132], [.018, .15], [0, .155]]), red, x - .15, top + .012, stand); put(new T.TorusGeometry(.075, .009, 6, 18, Math.PI), iron, x - .15, top + .105, stand); put(new T.CylinderGeometry(.012, .022, .12, 8), red, x - .27, top + .085, stand, [0, 0, .75])
+  put(turned([[0, 0], [.098, 0], [.102, .01], [.102, .12], [.108, .125], [.06, .145], [.014, .15], [.018, .17], [0, .175]]), copper, x + .14, top + .012, stand); put(new T.CylinderGeometry(.008, .008, .06, 6), copper, x + .27, top + .115, stand, [0, 0, Math.PI / 2])
+  put(new T.CylinderGeometry(.007, .007, right - left - .02, 6), iron, (left + right) / 2, y - .1, wall - .035, [0, 0, Math.PI / 2])
+  for (const [u, r, how] of [[-.4, .075, copper], [.27, .062, copper], [.39, .048, iron]]) { put(new T.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, 1.25), how, x + u, y - .28 - r * .3, wall - .03, [-Math.PI / 2, 0, 0]); put(new T.BoxGeometry(.016, .17, .01), iron, x + u, y - .19 + r * .1, wall - .04) }
+  return root
 }
 
 // A lamp the size of a thumb, for whoever comes down for a glass of water, and the light it leaves on the wall.
@@ -135,4 +190,4 @@ function outside() {
   root.add(snow); return root
 }
 
-export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), lamp(), tank(), shelf(), outside()); scene.add(root); return root }
+export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), cooker(), lamp(), tank(), shelf(), outside()); scene.add(root); return root }

@@ -23,7 +23,7 @@ export function createAudio() {
     step: v => { hiss({f0: 700 + Math.random() * 300, d: .035, v: .05 * v, q: 1.2}); tone({f: 150, f1: 90, d: .03, v: .035 * v}) },
     leg: v => hiss({f0: 2300 + Math.random() * 2200, d: .012, v: .055 * v, q: 4}),
     strike: () => { hiss({f0: 5200, f1: 2600, d: .16, v: .28, q: .8, a: .02}); hiss({f0: 900, f1: 380, d: .7, v: .4, q: .5, a: .05, t: now() + .12}) },
-    light: n => { hiss({f0: 480, f1: 1500, d: .5, v: .42, q: .5, a: .03}); [0, 4, 7, 12].forEach((k, i) => tone({f: hz(60 + n * 5 + k), d: 1.5, v: .06, type: 'triangle', t: now() + .08 + i * .06})) },
+    light: n => { hiss({f0: 480, f1: 1500, d: .5, v: .42, q: .5, a: .03}); [0, 4, 7, 12].forEach((k, i) => tone({f: hz(60 + n * 5 + k), d: 1.5, v: .06, type: 'triangle', t: now() + .08 + i * .06})); /* and by the window a tall one answers */ hiss({f0: 700, f1: 1700, d: .5, v: .09, q: .5, a: .04, t: now() + .72}); tone({f: hz(84 + n * 5), d: 2.4, v: .03, type: 'triangle', t: now() + .76}) },
     roll: () => hiss({f0: 380, f1: 1100, d: .26, v: .2, a: .05}),
     crouch: () => { hiss({f0: 1800, f1: 6400, d: .55, v: .13, q: 3, a: .3}); tone({f: 72, f1: 118, d: .7, v: .22, type: 'sawtooth', a: .2}) },
     leap: () => { hiss({f0: 500, f1: 2600, d: .2, v: .5, a: .03}); tone({f: 190, f1: 70, d: .3, v: .2}) },

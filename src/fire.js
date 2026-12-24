@@ -5,6 +5,7 @@ import {ACTORS} from './lens.js'
 import {LOOK} from './phone.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils
+const TALL = 2.6 // the tall candles light the whole kitchen, so they are brighter than in the bake
 const CANDELA = .2 / (4 * Math.PI) // a tea light in the bake: a fifth of a watt, seen from one side
 
 // ---------------------------------------------------------------- flame
@@ -30,9 +31,9 @@ export function createFlame(scene, tall, wide = tall * .62) {
         float r=length(p.xz-c)/R;
         if(r<1.&&q<1.){
           float skin=smoothstep(1.,.55,r),hollow=1.-.75*(1.-smoothstep(.12,.34,q))*(1.-smoothstep(.2,.8,r));
-          vec3 col=mix(vec3(1.,.27,.035),vec3(1.,.66,.25),smoothstep(1.,.35,r)*smoothstep(1.05,.45,q));
+          vec3 col=mix(vec3(1.,.21,.018),vec3(1.,.56,.13),smoothstep(1.,.35,r)*smoothstep(1.05,.45,q));
           float blue=(1.-smoothstep(.03,.24,q))*smoothstep(.0,.8,r);col=mix(col*smoothstep(.02,.3,q),vec3(.035,.15,1.)*.34,blue);
-          float k=skin*hollow*H*(3.2+7.*smoothstep(.12,.5,q))*foot*foot;sum+=col*k*(1.-solid)*17.;solid=min(1.,solid+k*.5);
+          float k=skin*hollow*H*(3.2+7.*smoothstep(.12,.5,q))*foot*foot;sum+=col*k*(1.-solid)*9.;solid=min(1.,solid+k*.5);
         }
         p+=d*H;
       }
@@ -98,12 +99,14 @@ export function createFires(scene, level) {
   const make = shadow => { const l = new T.PointLight(new T.Color(...WARM), 0, FIRE.far, 2); if (shadow) { l.castShadow = true; l.shadow.mapSize.setScalar(shadow); l.shadow.camera.near = FIRE.near; l.shadow.camera.far = FIRE.far; l.shadow.bias = -.0035; l.shadow.normalBias = .00025 } scene.add(l); return l }
   const match = make(LOOK.fire), taper = make(LOOK.taper), rest = [make(0), make(0)]; taper.shadow.autoUpdate = false; taper.shadow.camera.layers.set(ACTORS)
   const teas = level.tea.map((p, i) => { fires.teaAt.value[i].set(...p); return {at: new V(...p), on: false, level: 0, flame: createFlame(scene, .0145, .0088), since: 0} }); for (const t of teas) t.flame.at.copy(t.at).setY(t.at.y - .0058)
+  // Three tall candles stand by the window. With every tea light one of them begins to burn too, as if it were nothing.
+  const talls = level.tall.map((p, i) => { fires.tallAt.value[i].set(...p); const flame = createFlame(scene, .034, .0125); flame.at.set(p[0], p[1] - .0022, p[2]); return {of: [2, 0, 1][i], level: 0, flame} })
   const wobble = (t, s) => Math.sin(t * 9.1 + s) * .035 + Math.sin(t * 23.7 + s * 2.3) * .03 + Math.sin(t * 5.3 + s * 4.1) * .04 + Math.sin(t * 41 + s) * .015
   const order = [0, 1, 2]; let fairy = 0, wanted = 0
   return {
     match, taper, teas, get fairy() { return fairy }, set fairy(v) { wanted = v },
     light(i) { const t = teas[i]; if (t.on) return false; t.on = true; t.since = 0; t.flame.kick(16); return true },
-    out() { for (const t of teas) { t.on = false; t.level = 0; t.flame.set(0) } fairy = wanted = 0; fires.fairyGlow.value = 0 },
+    out() { for (const t of teas) { t.on = false; t.level = 0; t.flame.set(0) } for (const t of talls) { t.level = 0; t.flame.set(0) } fires.tallNow.value.set(0, 0, 0); fires.tallGlow.value = 0; fairy = wanted = 0; fires.fairyGlow.value = 0 },
     // `near` is where the action is. The nearest burning tea light gets the live shadows.
     update(dt, time, near, camera, burning) {
       fairy = damp(fairy, wanted, 2.2, dt); fires.fairyGlow.value = fairy * level.light.fairy * Math.PI * 4.6
@@ -111,11 +114,15 @@ export function createFires(scene, level) {
         t.since += dt; t.level = damp(t.level, t.on ? 1.32 : 0, t.on ? 3.4 : 7, dt); t.flame.update(dt, time + i * 3.7, t.on ? 1 : 0, camera)
         const now = t.level * (1 + wobble(time, i * 7) * .8 + .5 * Math.exp(-t.since * 3.2) * (t.on ? 1 : 0)); fires.candle.value.setComponent(i, now * CANDELA); fires.candleGlow.value.setComponent(i, now * level.light.candles * Math.PI); fires.tea.value.setComponent(i, now); fires.melt.value.setComponent(i, t.on ? 1 - Math.exp(-t.since / 2.2) : 0)
       })
+      let high = 0; talls.forEach((t, i) => {
+        const tea = teas[t.of], on = tea.on && tea.since > .7; if (on && t.level < .001) t.flame.kick(16); t.level = damp(t.level, on ? 1 : 0, on ? 3 : 7, dt); t.flame.update(dt, time * .8 + 20 + i * 5.1, on ? 1 : 0, camera)
+        const now = t.level * (1 + wobble(time * .8, 30 + i * 9) * .5); fires.tallNow.value.setComponent(i, now); high += now / 3
+      }); fires.tallGlow.value = high * TALL * level.light.tall * Math.PI
       order.sort((a, b) => (teas[b].on - teas[a].on) || teas[a].at.distanceToSquared(near) - teas[b].at.distanceToSquared(near))
       ;[taper, ...rest].forEach((l, k) => { const t = teas[order[k]]; l.position.copy(t.at); l.position.x += wobble(time * .7, 3) * .006; l.position.z += wobble(time * .8, 5) * .006; l.intensity = fires.candle.value.getComponent(order[k]) })
       fires.nearest.value.set(0, 0, 0).setComponent(order[0], teas[order[0]].on ? 1 : 0)
       match.intensity = burning * .0125 * (1 + wobble(time * 1.3, 1) * 1.1); match.position.x += wobble(time, 11) * .004; match.position.z += wobble(time, 13) * .004; match.position.y += wobble(time * 1.1, 17) * .003
-      mixProbes(teas.map(t => t.level), fairy * 2.8)
+      mixProbes(teas.map(t => t.level), fairy * 2.8, talls.reduce((s, t) => s + t.level, 0) / 3 * TALL)
     }
   }
 }

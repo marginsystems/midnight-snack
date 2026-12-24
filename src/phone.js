@@ -3,7 +3,7 @@
 // Pictures come in steps, each with the next larger sizes: `first` is enough to begin, `later` follows while the game runs.
 // A computer always gets the full game. `?phone=1` shows the phone's version there, `?phone=0` the full one.
 export const isPhone = (search, coarse) => { const asked = new URLSearchParams(search).get('phone'); return asked === null ? coarse : asked !== '0' }
-export const LIGHTS = ['night', 'candles', 'fairy']
+export const LIGHTS = ['night', 'candles', 'fairy', 'tall']
 // Scans that are seen from very close: their light and dark comes a second time, sharp and without colour, see tools/fine.mjs.
 export const FINE = ['tea_set_01', 'croissant', 'lemon', 'food_apple_01', 'food_pomegranate_01'], fine = name => `fine-${name}.webp`
 export const LOOKS = {

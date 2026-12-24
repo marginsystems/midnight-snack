@@ -2,8 +2,9 @@
 import * as T from 'three'
 import {lit} from './light.js'
 import {ACTORS} from './lens.js'
+import {FLEECE, createCollar, createHem} from './nightcap.js'
 const V = T.Vector3, {lerp} = T.MathUtils, W = 13, H = 17, n = W * H, ALONG = .62, JERK = .88
-export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size) {
+export function createCape(scene, {left, right, neck, chest, pelvis, legs, arms}, size) {
   const at = new Float32Array(n * 3), was = new Float32Array(n * 3), uv = [], index = [], threads = [], LONG = 1.14 * size, TOP = .43 * size, WIDE = 1.02 * size, STEP = LONG / (H - 1), G = 9.81 * size
   const wide = j => lerp(TOP, WIDE, (j / (H - 1)) ** .75) / (W - 1), id = (i, j) => j * W + i
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -17,11 +18,11 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
   cloth.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)
     shader.fragmentShader = 'float relief = 0., nap = 1.;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      { vec2 w = vUv * vec2(150., 190.); float far = 1. - smoothstep(.3, 1.3, length(fwidth(w))), weave = sin(w.x * 6.2832) * sin(w.y * 6.2832), edge = min(min(vUv.x, 1. - vUv.x) * .9, 1. - vUv.y), hem = smoothstep(.052, .046, edge) * smoothstep(.018, .024, edge);
+      { vec2 w = vUv * vec2(150., 190.); float far = 1. - smoothstep(.3, 1.3, length(fwidth(w))), weave = sin(w.x * 6.2832) * sin(w.y * 6.2832), edge = min(min(vUv.x, 1. - vUv.x) * .9, 1. - vUv.y), hem = smoothstep(.062, .05, edge);
         // The threads are too few to fall in folds, so the folds are drawn: narrow at the shoulders, wide at the hem.
         float run = vUv.x * 29. + sin(vUv.y * 3.3 + vUv.x * 8.) * 1.3 + sin(vUv.x * 17.) * .5, fold = .5 + .5 * sin(run + .55 * sin(run * 1.7 + vUv.y * 2.4)), deep = smoothstep(.0, .5, vUv.y); fold = mix(.62, fold, mix(.35, 1., deep));
         relief = fold * .95 * mix(.4, 1., vUv.y) + weave * far * .03; diffuseColor.rgb *= mix(.2, 1.2, smoothstep(.0, .72, fold)) * (1. - .34 * smoothstep(.72, 1., vUv.y)); nap = smoothstep(.1, .7, fold);
-        diffuseColor.rgb *= 1. + .22 * weave * far; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .34, .09), hem * .85); }`)
+        diffuseColor.rgb *= 1. + .22 * weave * far; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${FLEECE.map(v => v * .9).join()}), hem); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         normal = normalize(abs(det) * normal + sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * .001 * faceDirection); }`)
@@ -35,14 +36,16 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
   }
   cloth.customProgramCacheKey = () => 'cape'
   const mesh = new T.Mesh(geo, cloth); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.layers.enable(ACTORS); scene.add(mesh)
+  const edges = [...Array.from({length: W - 1}, (_, i) => ({a: id(i, H - 1), b: id(i + 1, H - 1), c: id(i, H - 2), d: id(i + 1, H - 2), long: wide(H - 1) / size})), ...[[0, 1], [W - 1, W - 2]].flatMap(([edge, next]) => Array.from({length: H - 2}, (_, j) => ({a: id(edge, j + 1), b: id(edge, j + 2), c: id(next, j + 1), d: id(next, j + 2), long: STEP / size})))]
+  const hem = createHem(scene, edges, size), collar = createCollar(scene, size)
   // Four rails across the cloth, so that the picture knows how it moved.
   const rails = [2, 6, 10, 14].map(j => { const o = new T.Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.row = j; return o }), solid = rails.map(on => ({on, a: new V(-.5, 0, 0), b: new V(.5, 0, 0), r: 2.8}))
   const L = new V(), R = new V(), N = new V(), C = new V(), P = new V(), across = new V(), up = new V(), back = new V(), mid = new V(), v = new V(), a = new V(), b = new V(), hit = new V(), seg = new T.Line3(), x = new V(), y = new V(), z = new V(); let clock = 0, first = true, push = 1
-  function hang(k, i, out) { const t = i / (W - 1) * 2 - 1, bow = 1 - t * t; return out.copy(mid).addScaledVector(across, -t * .4 * -1).addScaledVector(up, (.045 + .045 * bow) * size).addScaledVector(back, (.03 + .1 * bow) * size) }
+  function hang(k, i, out) { const t = i / (W - 1) * 2 - 1, bow = 1 - t * t; return out.copy(mid).addScaledVector(across, t * .45).addScaledVector(up, (.045 + .02 * bow) * size).addScaledVector(back, (.055 + .09 * bow) * size) }
   function frame() { left.getWorldPosition(L); right.getWorldPosition(R); neck.getWorldPosition(N); chest.getWorldPosition(C); pelvis.getWorldPosition(P); across.subVectors(R, L); mid.addVectors(L, R).multiplyScalar(.5); up.subVectors(N, C).normalize(); back.crossVectors(across, up).normalize() }
   // A leg moves the cloth aside. It does not throw it, so most of that way counts as if the cloth had always been there.
   function limb(k, from, to, r) { seg.start.copy(from); seg.end.copy(to); v.fromArray(at, k); a.copy(v); seg.closestPointToPoint(v, true, hit); v.sub(hit); const d = v.length(); if (d < r) { if (v.dot(back) < 0 && d < r * .8) v.addScaledVector(back, r - v.dot(back)); v.setLength(r).add(hit).sub(a); const far = v.length(); if (far > push) v.multiplyScalar(push / far); v.add(a).toArray(at, k); was[k] += (v.x - a.x) * .92; was[k + 1] += (v.y - a.y) * .92; was[k + 2] += (v.z - a.z) * .92 } }
-  const knees = legs.map(l => l.map(() => new V())), last = new V(), go = new V(), pace = new V(), step = new V()
+  const knees = legs.map(l => l.map(() => new V())), elbows = arms.map(l => l.map(() => new V())), last = new V(), go = new V(), pace = new V(), step = new V()
   // Heavy wool: next to whoever wears it, it is never faster than this, and it never flies higher than the shoulders.
   function weigh(h, steps) {
     const most = 3.2 * size * h, x = (mid.x - last.x) / steps - go.x, y = (mid.y - last.y) / steps - go.y, z = (mid.z - last.z) / steps - go.z // `go` it has already
@@ -67,7 +70,7 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
     update(dt, tumbling = 0) {
       frame(); clock += dt; const fresh = first
       if (first) { first = false; last.copy(mid); pace.set(0, 0, 0); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = id(i, j) * 3; hang(k, i, v); v.y -= j * STEP * .97; v.addScaledVector(back, j * STEP * .16); v.addScaledVector(across, (i / (W - 1) - .5) * .5 * j / H); v.toArray(at, k); v.toArray(was, k) } }
-      legs.forEach((l, i) => l.forEach((o, j) => o.getWorldPosition(knees[i][j]))); const steps = Math.max(1, Math.round(dt / .0085)), h = dt / steps, keep = Math.exp(-h * (1.5 + tumbling * 6)); push = fresh ? 1 : 5 * size * h; step.subVectors(mid, last).divideScalar(Math.max(dt, 1e-5)); pace.lerp(step, 1 - Math.exp(-dt / .3)); go.copy(pace).multiplyScalar(ALONG).addScaledVector(step.sub(pace), JERK).multiplyScalar(h)
+      legs.forEach((l, i) => l.forEach((o, j) => o.getWorldPosition(knees[i][j]))); arms.forEach((l, i) => l.forEach((o, j) => o.getWorldPosition(elbows[i][j]))); const steps = Math.max(1, Math.round(dt / .0085)), h = dt / steps, keep = Math.exp(-h * (1.5 + tumbling * 6)); push = fresh ? 1 : 5 * size * h; step.subVectors(mid, last).divideScalar(Math.max(dt, 1e-5)); pace.lerp(step, 1 - Math.exp(-dt / .3)); go.copy(pace).multiplyScalar(ALONG).addScaledVector(step.sub(pace), JERK).multiplyScalar(h)
       for (let turn = 0; turn < steps; turn++) {
         // At this size a step forward is a jerk of five times its own weight, and the cloth would stand out like a skirt. So it goes along with nearly
         // all of a jerk and with a part of a steady pace.
@@ -80,11 +83,11 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
           at[p] += dx * pull * mine; at[p + 1] += dy * pull * mine; at[p + 2] += dz * pull * mine; at[q] -= dx * pull * other; at[q + 1] -= dy * pull * other; at[q + 2] -= dz * pull * other
         }
         // The boots have buckles and a guard at the knee: 11 cm from the middle of the leg, and a little more, because the cloth is straight from point to point.
-        for (let j = 1; j < H; j++) for (let i = 0; i < W; i++) { const k = id(i, j) * 3; limb(k, P, C, .2 * size); for (const l of knees) { limb(k, l[0], l[1], .118 * size); limb(k, l[1], l[2], .126 * size) } if (at[k + 1] < .0005) { at[k + 1] = .0005; was[k] = lerp(was[k], at[k], .3); was[k + 2] = lerp(was[k + 2], at[k + 2], .3) } }
+        for (let j = 1; j < H; j++) for (let i = 0; i < W; i++) { const k = id(i, j) * 3; limb(k, P, C, .2 * size); limb(k, L, R, .165 * size); for (const l of elbows) limb(k, l[0], l[1], .085 * size); for (const l of knees) { limb(k, l[0], l[1], .118 * size); limb(k, l[1], l[2], .126 * size) } if (at[k + 1] < .0005) { at[k + 1] = .0005; was[k] = lerp(was[k], at[k], .3); was[k + 2] = lerp(was[k + 2], at[k + 2], .3) } }
         weigh(h, steps); if (tumbling < .5) shrug(h, 1 - tumbling * 2)
       }
       last.copy(mid)
-      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals()
+      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); hem.update(at); collar.update(mid, across, up, back)
       for (const o of rails) { a.fromArray(at, id(1, o.row) * 3); b.fromArray(at, id(W - 2, o.row) * 3); x.subVectors(b, a); y.fromArray(at, id(W >> 1, o.row - 1) * 3).sub(v.fromArray(at, id(W >> 1, o.row + 1) * 3)).normalize(); z.crossVectors(x, y).normalize(); o.matrixWorld.makeBasis(x, y, z).setPosition(a.add(b).multiplyScalar(.5)) }
     }
   }

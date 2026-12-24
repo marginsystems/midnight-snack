@@ -14,7 +14,7 @@ const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMateri
 const u = value => ({value})
 export const ACTORS = 6 // the layer of everything that moves
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
-export const HAZE = new T.Vector4(.42, .5, .52, .42)
+export const HAZE = new T.Vector4(.38, .36, .46, .34)
 // The mood of the night. air: what the mist makes of moonlight. gleam: how bright a reflection in bare wood may get, and
 // damp: how wet the table is where nothing was spilled. halo: the glow around bright things. rich, deep: colour and contrast.
 // edge: how dark the corners are. teal: how far the shadows turn toward it.
@@ -43,15 +43,16 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   // What is in the air. rgb: light scattered toward the lens. a: how much of what is behind it still comes through.
   // The moon is marched in even steps. Around a flame light falls off so fast that steps are laid out by angle instead.
   const mFog = pass({depth: common.depth, ...eyes3, moonMap: u(null), moonMatrix: u(new T.Matrix4()), moonDir: u(new T.Vector3()), moonColor: u(new T.Color()), time: common.time, turn, mist: u(1), drift: u(null),
-    matchMap: u(null), taperMap: u(null), matchAt: u(new T.Vector3()), matchGlow: u(new T.Vector3()), taperAt: u(new T.Vector3()), taperGlow: u(new T.Vector3()), side: u(1024), taperSide: u(512), teaAt: fires.teaAt, candle: fires.candle, nearest: fires.nearest, fairyGlow: fires.fairyGlow, haze: u(HAZE), air: MOOD.air}, `
+    matchMap: u(null), taperMap: u(null), matchAt: u(new T.Vector3()), matchGlow: u(new T.Vector3()), taperAt: u(new T.Vector3()), taperGlow: u(new T.Vector3()), side: u(1024), taperSide: u(512), teaAt: fires.teaAt, tallAt: fires.tallAt, tallNow: fires.tallNow, candle: fires.candle, nearest: fires.nearest, fairyGlow: fires.fairyGlow, haze: u(HAZE), air: MOOD.air}, `
   #include <packing>
   precision highp sampler3D;
-  uniform sampler2D depth,moonMap,matchMap,taperMap;uniform sampler3D drift;uniform mat4 inverse,moonMatrix;uniform vec3 eye,moonDir,moonColor,matchAt,matchGlow,taperAt,taperGlow,teaAt[3],candle,nearest;uniform float time,turn,mist,side,taperSide,fairyGlow;uniform vec4 haze;uniform vec3 air;
+  uniform sampler2D depth,moonMap,matchMap,taperMap;uniform sampler3D drift;uniform mat4 inverse,moonMatrix;uniform vec3 eye,moonDir,moonColor,matchAt,matchGlow,taperAt,taperGlow,teaAt[3],tallAt[3],tallNow,candle,nearest;uniform float time,turn,mist,side,taperSide,fairyGlow;uniform vec4 haze;uniform vec3 air;
   ${zfn}
   const vec3 WARM=vec3(${WARM.join()});
   float thick(vec3 p){
-    vec3 q=p*vec3(7.,15.,7.)+vec3(time*.012,-time*.008,time*.009);float n=texture(drift,q).r*.62+texture(drift,q*2.9+.37).r*.38,h=max(p.y,0.);
-    return .3+1.5*smoothstep(.34,.74,n)*exp(-h/.034)+.45*smoothstep(.4,.7,n)*exp(-h/.16);
+    vec3 q=p*vec3(7.,15.,7.)+vec3(time*.012,-time*.008,time*.009);float n=texture(drift,q).r*.62+texture(drift,q*2.9+.37).r*.38,h=abs(p.y);
+    float past=max(max(abs(p.x)-.86,abs(p.z)-.48),0.); // it lies on the table: past the edge there is nothing for it to lie on
+    return .3+(1.5*smoothstep(.34,.74,n)*exp(-h/.034)+.45*smoothstep(.4,.7,n)*exp(-h/.16))*exp(-past/.12);
   }
   float hg(float c,float g){return .0796*(1.-g*g)/pow(1.+g*g-2.*g*c,1.5);}
   vec2 cubeToUV(vec3 v,float t){
@@ -86,6 +87,7 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     }
     // the lights at the other end of the room: far away and without shadows, so their glow can be written down
     vec4 lamp;vec3 shine;${LAMPS.map(({at, spread, mist}) => `lamp=vec4(${[...at, spread].map(v => v.toFixed(4)).join()});shine=vec3(${mist.map(v => v.toFixed(5)).join()});{vec3 to=lamp.xyz-eye;float mid=dot(to,ray),h=sqrt(max(dot(to,to)-mid*mid,0.)+lamp.w*lamp.w);sum+=shine*(atan((len-mid)/h)+atan(mid/h))/h*exp(-swallowed*.6)*mist;}`).join('')}
+    for(int k=0;k<3;k++)if(tallNow[k]>0.){vec3 to=tallAt[k]+vec3(0.,.012,0.)-eye;float mid=dot(to,ray),h=sqrt(max(dot(to,to)-mid*mid,0.)+.0002);sum+=vec3(.0021,.00108,.00036)*tallNow[k]*(atan((len-mid)/h)+atan(mid/h))/h*exp(-swallowed*.6)*mist;}
     gl_FragColor=vec4(sum,exp(-swallowed));
   }`)
   // Puts the mist in front of the picture, and the picture into the wet table.
@@ -99,7 +101,8 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
       vec2 w=wetness(p.xz);w.x=max(w.x,damp);vec3 v=normalize(p-eye);float n1=fract(hash(gl_FragCoord.xy)+turn*.618034),n2=fract(hash(gl_FragCoord.yx+17.)+turn*.7548777);
       // Water is a mirror. A film or bare varnish only smears what it reflects.
       float rough=mix(mix(.052,.026,w.x),.0025,w.y),a=n1*6.2832,r=sqrt(n2)*rough*.3; // most of the roughness is in the looks below: a ray for every pixel would sparkle
-      vec2 wave=(vec2(soft2(p.xz*240.),soft2(p.xz*240.+7.))-.5)*mix(.05,.012,w.y)*(1.-smoothstep(.0015,.005,far*pixel.y/max(-v.y,.02))),tilt=vec2(cos(a),sin(a))*r+wave;
+      vec2 g=mat2(.82,.57,-.57,.82)*p.xz,h=mat2(.42,-.91,.91,.42)*p.xz; // two grids laid across each other, or the lights in the tea turn into little squares
+      vec2 wave=(vec2(soft2(g*240.)+soft2(h*170.),soft2(g*240.+7.)+soft2(h*170.+3.))*.5-.5)*mix(.05,.007,w.y)*(1.-smoothstep(.0015,.005,far*pixel.y/max(-v.y,.02))),tilt=vec2(cos(a),sin(a))*r+wave;
       vec3 n=normalize(vec3(tilt.x,1.,tilt.y)),d=reflect(v,n);d.y=max(d.y,.004);
       float fresnel=mix(.03,.02,w.y)+pow(clamp(1.-dot(-v,n),0.,1.),5.)*mix(mix(.3,.62,w.x),1.,w.y),t=.0006+n2*.0008,step1=.0011;
       if(fresnel>.012){

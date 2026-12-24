@@ -11,7 +11,7 @@ test('it opens before the large pictures are here, and a phone never asks for th
 })
 test('the light and its description belong together', () => {
   const level = JSON.parse(readFileSync(at('level.json'))), {counts} = level.probes
-  assert.equal(size('probes.bin'), counts[0] * counts[1] * counts[2] * 6 * 9 * 2); for (const n of LIGHTS) assert.ok(level.light[n] > 0, n); assert.equal(level.tea.length, 3)
+  assert.equal(size('probes.bin'), counts[0] * counts[1] * counts[2] * 6 * 10 * 2); for (const n of LIGHTS) assert.ok(level.light[n] > 0, n); assert.equal(level.tea.length, 3)
 })
 test('a finger gets the phone version, unless the address says otherwise', () => { assert.equal(isPhone('', true), true); assert.equal(isPhone('', false), false); assert.equal(isPhone('?phone=0', true), false); assert.equal(isPhone('?phone=1', false), true) })
 test('nothing is fetched from anywhere else', () => {

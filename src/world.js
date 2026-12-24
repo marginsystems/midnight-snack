@@ -20,8 +20,8 @@ const breathe = () => new Promise(r => setTimeout(r))
 // those are still on their way. It is not in the scene yet: the caller decides when. `looks` is the pictures and the light.
 // `sky` comes by itself, a little earlier.
 export function loadWorld(level, renderer, onProgress, onWait) {
-  let bytes = 0; const late = new Set(), atlases = LIGHTS.map(() => Object.assign(new T.Texture(), {flipY: false, colorSpace: T.SRGBColorSpace, channel: 1, anisotropy: 4}))
-  fires.candles.value = atlases[1]; fires.fairy.value = atlases[2]
+  let bytes = 0; const late = new Set(), atlases = LIGHTS.map(n => Object.assign(new T.Texture(), {flipY: false, channel: 1, anisotropy: 4}, n === 'tall' ? {format: T.RedFormat} : {colorSpace: T.SRGBColorSpace}))
+  fires.candles.value = atlases[1]; fires.fairy.value = atlases[2]; fires.tall.value = atlases[3]
   const sharp = FINE.map(n => fines[n].value = Object.assign(new T.Texture(), {flipY: false, format: T.RedFormat, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy())}))
   // The texture decoder is asked for now, not when it is needed. If that fails, reading the textures says so.
   const ktx = new KTX2Loader().setTranscoderPath(at('basis/')).detectSupport(renderer); ktx.init().catch(() => {})
@@ -72,6 +72,7 @@ async function build(level, renderer, [atlas], glb) {
       arrives(m)
     }
     if (m.name === 'bulb') o.castShadow = false
+    if (/flame/.test(m.name)) o.visible = o.castShadow = false // the scan of the candles brings its own. The game has real ones, see fire.js.
   })
   // One collision mesh for everything they can touch.
   let total = 0

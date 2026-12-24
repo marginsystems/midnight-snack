@@ -20,7 +20,11 @@ T.ShaderChunk.lights_fragment_begin = chunk.replace(fireLine, `
     #if defined( BAKED ) && UNROLLED_LOOP_INDEX > 0
       { vec3 had = reflectedLight.directDiffuse; ${fireLine} reflectedLight.directDiffuse = had; }
     #elif defined( BAKED )
-      { vec3 full = directLight.color; directLight.color *= firelit( material.diffuseColor ); ${fireLine} directLight.color = full; }
+      { vec3 full = directLight.color; directLight.color *= firelit( material.diffuseColor );
+        #ifdef ROUND
+          directLight.color *= smoothstep( .01, .18, dot( geometryNormal, directLight.direction ) ); // a round thing made of flat pieces: the light is gone before a whole piece turns away from it, or its edge would show
+        #endif
+        ${fireLine} directLight.color = full; }
     #else
       ${fireLine}
     #endif`).replace(sunLine, line => `{ vec3 sunlit = directLight.color;
@@ -45,19 +49,27 @@ export const FIRE = {near: .0016, far: .62, wick: .0034} // a flame is a few mil
 const pointShadow = /float getPointShadow\([\s\S]*?\n\t\}\n/
 if (!pointShadow.test(T.ShaderChunk.shadowmap_pars_fragment)) throw new Error('Three.js shadow chunk changed')
 T.ShaderChunk.shadowmap_pars_fragment = T.ShaderChunk.shadowmap_pars_fragment.replace(pointShadow, `
+  #ifdef ROUND
+    #define WICK .0085 // light wanders about in china and in fruit, so no shadow on them has a hard edge
+  #else
+    #define WICK ${FIRE.wick}
+  #endif
   float getPointShadow( sampler2D map, vec2 size, float intensity, float bias, float turn, vec4 coord, float near, float far ) {
     float len = length( coord.xyz ); if ( len >= far || len <= near ) return 1.;
     float dp = ( len - near ) / ( far - near ) + bias, ty = .5 / size.y; vec3 dir = coord.xyz / len, a = normalize( abs( dir.y ) < .9 ? cross( dir, vec3( 0., 1., 0. ) ) : cross( dir, vec3( 1., 0., 0. ) ) ), b = cross( dir, a );
-    float spin = 6.2832 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) + turn * .618034 ), ring = fract( turn * .7548777 ), sum = 0., n = 0., wide = clamp( ${'.0034'} / len, .008, .16 );
+    float spin = 6.2832 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) + turn * .618034 ), ring = fract( turn * .7548777 ), sum = 0., n = 0., wide = clamp( WICK / len, .008, .16 );
     for ( int i = 0; i < 6; i ++ ) {
       float t = float( i ) * 2.399963 + spin, d = unpackRGBAToDepth( texture2D( map, cubeToUV( dir + ( a * cos( t ) + b * sin( t ) ) * sqrt( ( float( i ) + ring ) / 6. ) * wide, ty ) ) );
       if ( d < dp ) { sum += near + d * ( far - near ); n ++; }
     }
     if ( n < .5 ) return 1.;
-    float block = sum / n; wide = clamp( ${'.0034'} * ( len - block ) / max( block, .001 ) / len, 1.5 * ty, .22 ); float open = 0.;
+    float block = sum / n; wide = clamp( WICK * ( len - block ) / max( block, .001 ) / len, 1.5 * ty, .22 ); float open = 0.;
     for ( int i = 0; i < 10; i ++ ) {
       float t = float( i ) * 2.399963 + spin; open += step( dp, unpackRGBAToDepth( texture2D( map, cubeToUV( dir + ( a * cos( t ) + b * sin( t ) ) * sqrt( ( float( i ) + ring ) / 10. ) * wide, ty ) ) ) );
     }
+    #ifdef ROUND
+      intensity *= .78;
+    #endif
     return mix( 1., open / 10., intensity );
   }
   // Inside a coat hairs dim the fire little by little. deep: metres.
@@ -136,6 +148,8 @@ export const fires = {
   teaAt: {value: [new T.Vector3(0, -9, 0), new T.Vector3(0, -9, 0), new T.Vector3(0, -9, 0)]},
   nearest: {value: new T.Vector3()}, // which of the three has live shadows: 1, 0, 0
   fairyGlow: {value: 0}, tea: {value: new T.Vector3()},
+  // The three tall candles by the window: their baked light, how bright it is, where their flames are and how high each of them burns.
+  tall: {value: null}, tallGlow: {value: 0}, tallAt: {value: [new T.Vector3(0, -9, 0), new T.Vector3(0, -9, 0), new T.Vector3(0, -9, 0)]}, tallNow: {value: new T.Vector3()},
   melt: {value: new T.Vector3()}, // how far the wax of each has melted, 0 to 1
   fill: {value: .1}, // the least light the night leaves in a dark corner
   kick: {value: .6} // the cold edge round what stands in the dark
@@ -173,26 +187,26 @@ export function litUp(scene, shoot) {
   field.settled.value = 1; scene.backgroundIntensity = scene.userData.sky ?? sky
   try { return shoot() } finally { field.settled.value = was; scene.backgroundIntensity = sky }
 }
-// Every probe holds six faces of each source: the night, three tea lights (indirect only) and the fairy lights.
+// Every probe holds six faces of each source: the night, three tea lights (indirect only), the fairy lights and the tall candles.
 let raw = null, cells = 0, spread = null
 export function setProbes(buffer, grid) {
   const [x, y, z] = grid.counts; cells = x * y * z; spread = grid.spread
-  if (buffer.byteLength !== cells * 6 * 9 * 2) throw new Error('Unexpected probe size')
-  const u = new Uint16Array(buffer); raw = new Float32Array(u.length); for (let i = 0; i < u.length; i++) { const v = u[i] / 65535; raw[i] = v * v * spread[Math.floor(i % 9 / 3)] }
+  if (buffer.byteLength !== cells * 6 * 10 * 2) throw new Error('Unexpected probe size')
+  const u = new Uint16Array(buffer); raw = new Float32Array(u.length); for (let i = 0; i < u.length; i++) { const v = u[i] / 65535; raw[i] = v * v * spread[Math.floor(i % 10 / 3)] }
   const volume = () => Object.assign(new T.Data3DTexture(new Uint8Array(cells * 4), x, y, z), {minFilter: T.LinearFilter, magFilter: T.LinearFilter})
   field.probeA.value = volume(); field.probeB.value = volume()
   field.probeOrigin.value.fromArray(grid.origin); field.probeStep.value.fromArray(grid.spacing); field.probeCount.value.fromArray(grid.counts)
-  mixed.fill(-1); mixProbes([0, 0, 0], 0)
+  mixed.fill(-1); mixProbes([0, 0, 0], 0, 0)
 }
 // The light in the air as it is now. Packed as one direction, its colour and what comes from everywhere.
-const mixed = [-1, -1, -1, -1], six = new Float32Array(18), lum = new Float32Array(6), packs = {a: null, c: null}
-export function mixProbes(tea, fairy) {
-  const now = [...tea, fairy]; if (!raw || now.every((v, i) => Math.abs(v - mixed[i]) < .004)) return
+const mixed = [-1, -1, -1, -1, -1], six = new Float32Array(18), lum = new Float32Array(6), packs = {a: null, c: null}
+export function mixProbes(tea, fairy, tall) {
+  const now = [...tea, fairy, tall]; if (!raw || now.every((v, i) => Math.abs(v - mixed[i]) < .004)) return
   now.forEach((v, i) => { mixed[i] = v }); packs.a ||= new Float32Array(cells * 4); packs.c ||= new Float32Array(cells * 4); if (packs.a.length !== cells * 4) { packs.a = new Float32Array(cells * 4); packs.c = new Float32Array(cells * 4) }
   const {a, c} = packs; let range = 1e-6
   for (let p = 0; p < cells; p++) {
     for (let f = 0; f < 6; f++) {
-      const o = (p * 6 + f) * 9, warm = raw[o + 3] * tea[0] + raw[o + 4] * tea[1] + raw[o + 5] * tea[2]
+      const o = (p * 6 + f) * 10, warm = raw[o + 3] * tea[0] + raw[o + 4] * tea[1] + raw[o + 5] * tea[2] + raw[o + 9] * tall
       for (let k = 0; k < 3; k++) six[f * 3 + k] = raw[o + k] * NIGHT[k] + warm * WARM[k] + raw[o + 6 + k] * fairy
       lum[f] = six[f * 3] * .2126 + six[f * 3 + 1] * .7152 + six[f * 3 + 2] * .0722
     }
@@ -442,7 +456,10 @@ export function baked(material, atlas, range) {
   material.lightMapIntensity = range * Math.PI
   material.onBeforeCompile = shader => {
     shader.uniforms.cutaway = cutaway; shader.uniforms.turn = turn; shader.uniforms.blockers = blockers; shader.uniforms.spines = spines; if (sharp) shader.uniforms.fine = fines[material.name]; Object.assign(shader.uniforms, fires)
-    shader.fragmentShader = `#define BAKED\nuniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,spines;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    const round = /^(china|skin|rind|zest)$/.test(surface)
+    // A cup is made of flat pieces, and the piece that turns away from the flame would cast a hard shadow on itself. So it looks for its shadow a millimetre further out.
+    if (round) shader.vertexShader = shader.vertexShader.replace('#include <shadowmap_vertex>', T.ShaderChunk.shadowmap_vertex.replace('pointLightShadows[ i ].shadowNormalBias', '.0012'))
+    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       ${surface === 'table' ? '' : `if (cutaway.w > 0.) { vec3 p = -vViewPosition; float t = dot(p, cutaway.xyz) / dot(cutaway.xyz, cutaway.xyz);
         float open = length(p - cutaway.xyz * t) / (cutaway.w * min(1., (1. - t) * 4.));
         if (t < .94 && smoothstep(1.2, .5, open) > fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))))) discard; }`}`)
@@ -453,6 +470,7 @@ export function baked(material, atlas, range) {
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       ${/^(leather|china)$/.test(surface) ? 'roughnessFactor = mix(roughnessFactor, clamp(mix(.56, .36, gilt) + rub * .6, .2, 1.), bound); metalnessFactor = mix(metalnessFactor, gilt * .55, bound);' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      ${/holders_candles/.test(material.name) ? `{ vec3 p = cameraPosition - vViewPosition * mat3(viewMatrix); for (int i = 0; i < 3; i++) { vec3 d = p - tallAt[i]; if (dot(d.xz, d.xz) < .0006) totalEmissiveRadiance += mix(vec3(1., .3, .055), vec3(1., .6, .24), exp(d.y / .008)) * tallNow[i] * (3.4 * exp(d.y / .0075) + 1.1 * exp(d.y / .03)); } }` : ''}
       ${wax ? `{ vec3 p = cameraPosition - vViewPosition * mat3(viewMatrix); int i = 0; for (int k = 1; k < 3; k++) if (distance(p, teaAt[k]) < distance(p, teaAt[i])) i = k;
         // Light goes into wax: pale round the wick, amber at the rim. What has melted is clear, and the flame stands in it upside down.
         vec2 d = p.xz - teaAt[i].xz; float r = length(d), a = atan(d.y, d.x), rim = mix(.0035, .0135, melt[i]) + .0005 * sin(a * 2. + float(i) * 2.) + .0003 * sin(a * 5. + 1.3), clear = (1. - smoothstep(-.0003, .0005, r - rim)) * smoothstep(.02, .2, melt[i]);
@@ -481,7 +499,7 @@ export function baked(material, atlas, range) {
       vec3 spot = cameraPosition - vViewPosition * mat3(viewMatrix), wn = nonPerturbedNormal * mat3(viewMatrix), bent = geometryNormal * mat3(viewMatrix);
       {
         // Each tea light: its baked light, bent by the relief of the surface, and for the nearest one the live shadow of whoever stands in it.
-        vec3 burn = texture2D(candles, vLightMapUv).rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : ''}
+        vec3 burn = texture2D(candles, vLightMapUv).rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : surface === 'sugar' ? ' burn *= .42; // sugar beside a candle is the brightest thing there is, but it is not a lamp' : ''}
         for (int i = 0; i < 3; i++) if (candle[i] > 0.) {
           vec3 l = teaAt[i] - spot; float d2 = dot(l, l); l /= sqrt(d2); float flatly = dot(wn, l);
           if (flatly > .01) burn[i] *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85);
@@ -490,7 +508,9 @@ export function baked(material, atlas, range) {
             burn[i] = max(burn[i] - e * (1. - s), burn[i] * .1); }
           #endif
         }
-        vec3 bulbs = texture2D(fairy, vLightMapUv).rgb; irradiance += (burn.x + burn.y + burn.z) * warm + bulbs * bulbs * fairyGlow;
+        // The tall candles by the window: three flames, close together, so one direction does for all of them.
+        float high = texture2D(tall, vLightMapUv).r; high *= high; high *= high; { vec3 l = normalize(tallAt[0] - spot); float flatly = dot(wn, l); if (flatly > .01) high *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85); }
+        vec3 bulbs = texture2D(fairy, vLightMapUv).rgb; irradiance += (burn.x + burn.y + burn.z + high * tallGlow) * warm + bulbs * bulbs * fairyGlow;
         ${surface === 'table' ? '' : 'irradiance += PI * atLens(cameraPosition - spot, bent);'}
         // The far lamps are too weak for shadows of their own. Where the night does not get in, they do not either.
         float nook = clamp(dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)) * ${(range * 7).toFixed(4)}, .3, 1.);
@@ -507,7 +527,7 @@ export function baked(material, atlas, range) {
           if (q < r * r * 40.) open *= 1. - .92 * clamp(dot(wn, d) / sqrt(q) * .8 + .2, 0., 1.) * min(1., r * r / q); }
         #if NUM_POINT_LIGHTS > 0
         // What the match lights throws some of it on, so nothing beside it is black, not even in its shadow.
-        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += material.diffuseColor * firelit(material.diffuseColor) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * ${/^(zest|skin|rind|peel)$/.test(surface) ? '(.4 + .6 * round0) * .15' : surface === 'table' ? '(.1 + .9 * round0 * round0) * .05' : surface === 'leather' ? '(.34 + .66 * round0 * round0 + 5. * smoothstep(-.3, -.9, wn.y)) * .12' : '(.3 + .7 * round0 * round0 + 2.6 * smoothstep(-.3, -.9, wn.y)) * .065'}; } // fruit is mostly water, and light goes round in it. What hangs over the table gets most: the table is lit, and right under it
+        { vec3 to = pointLights[0].position - geometryPosition; float d = length(to), round0 = dot(geometryNormal, to / d) * .5 + .5; reflectedLight.indirectDiffuse += material.diffuseColor * firelit(material.diffuseColor) * RECIPROCAL_PI * pointLights[0].color * min(getDistanceAttenuation(d, pointLights[0].distance, pointLights[0].decay), 1800.) * ${surface === 'china' ? '(.45 + .55 * round0) * .2' : /^(zest|skin|rind|peel)$/.test(surface) ? '(.4 + .6 * round0) * .15' : surface === 'table' ? '(.1 + .9 * round0 * round0) * .05' : surface === 'leather' ? '(.34 + .66 * round0 * round0 + 5. * smoothstep(-.3, -.9, wn.y)) * .12' : '(.3 + .7 * round0 * round0 + 2.6 * smoothstep(-.3, -.9, wn.y)) * .065'}; } // fruit is mostly water, and light goes round in it. What hangs over the table gets most: the table is lit, and right under it
         #endif
         ${surface === 'table' ? '' : `{ // A cold edge round what stands in the dark, from the window behind it: without it a croissant in front of a dark wall is a hole.
           float turned = 1. - max(dot(geometryNormal, geometryViewDir), 0.), had = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(.2126, .7152, .0722));

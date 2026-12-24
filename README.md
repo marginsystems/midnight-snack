@@ -15,11 +15,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
-![A tiny figure in a red cape holds up a burning match in front of a giant, furry jumping spider](docs/behind.jpg)
+![A tiny figure in a nightcap and a fur-trimmed red cape holds up a burning match. A giant, furry jumping spider sits on an apple in front of a Christmas tree and looks down](docs/behind.jpg)
 
 In [Spider Simulator](https://github.com/marginsystems/spider-simulator) you were the spider. Tonight you are the snack.
 
-You are one inch tall on a kitchen table at midnight. You have one lit match and a red cape. The jumping spider that lives here is hungry, and it hunts in the dark. Light three candles before your match burns out.
+You are one inch tall on a kitchen table at midnight. You have one lit match, a nightcap and a red cape. The jumping spider that lives here is hungry, and it hunts in the dark. Light three candles before your match burns out.
 
 It is a small open-source browser game made with **Three.js** and WebGL 2. A round takes about a minute.
 
@@ -34,7 +34,7 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | Roll | `Space` | Roll |
 | Pause, sound | `Esc`, `M` | The two buttons at the top |
 
-- Walk up to a candle to light it. Its light keeps the spider away and gives you a fresh match.
+- Walk up to a candle to light it. Its light keeps the spider away and gives you a fresh match. By the window, one of the tall candles lights up with it.
 - Spare matches lie on the table. Walk over one to strike it.
 - Run away from the spider and it runs after you, over whatever is in its way. It does not pounce while it runs.
 - When it raises its front legs, it is about to pounce. Roll.
@@ -46,11 +46,11 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 
 | What you see | How it works |
 | --- | --- |
-| A kitchen lit by the moon | [Cycles](blender/bake.py) bakes the bounced light three times: the night, each of the three candles, and the string of lights. The game [mixes them](src/light.js) as you light things. The moon and its shadows stay live. |
+| A kitchen lit by the moon | [Cycles](blender/bake.py) bakes the bounced light three times: the night, each of the three candles, and the string of lights. A [fourth pass](blender/tall.py) does the same for the tall candles by the window. The game [mixes them](src/light.js) as you light things. The moon and its shadows stay live. |
 | A match that lights the room | [One live point light](src/fire.js) with real shadows, a flame drawn in a shader, and a stick that chars as it burns. |
 | Candles | The baked glow fades in with the flame, and [the wax](src/light.js) glows from the wick outwards, melts and mirrors it. A second live light draws [only the shadows of things that move](src/lens.js). |
 | Light in the air | [Fog marched through the moon's and the match's shadow maps](src/lens.js), so beams have edges, with [drifting noise](src/mist.js) in it. |
-| The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
+| The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a kettle under the cooker hood, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
 | Wood | [Growth rings, pores and wear](src/light.js), worked out in millimetres. The table is walnut, and the fruit bowl is turned from one piece, so its rings run round it. |
 | Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
@@ -60,6 +60,7 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | Up and away | When the third candle burns, the lens [looks for a free way](src/ending.js) over books, cake and candlesticks, and does not stop until the whole table is in the picture. |
 | Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. As soon as the real eyes are large enough to be seen, they are gone. |
 | The red cape | [Cloth in 221 points](src/cape.js), held at the shoulders, pushed out by the body, and lit through by the flame. |
+| The nightcap, the collar and the hem | [Knitted rows and real strands of wool](src/nightcap.js). The tip hangs on a few links and swings behind whatever the head does. |
 | Frames that hold still | [Each picture is blended with the ones before it](src/steady.js). The bones of both figures are followed, so nothing smears. |
 | Fingerprints of scale | [A lens for something an inch tall](src/lens.js): shallow focus, bloom, and [crumbs, crust and spilled sugar](src/crumbs.js) underfoot. |
 | Sound | [Made in the browser](src/audio.js). There are no audio files. |
@@ -82,7 +83,7 @@ Then open `http://localhost:5231`.
 
 `npm test` checks the rules and the files. `npm run build` writes a static site to `dist/`, and `npm run check` opens it in a real browser, plays a little and fails on any error. `node tools/film.mjs media/film.mp4` records the trailer frame by frame.
 
-The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36`, `node tools/pack.mjs`, `node tools/split.mjs` and `tools/lights.py`.
+The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36` and `blender -b -P blender/tall.py -- 3072 256`, `node tools/pack.mjs`, `node tools/split.mjs` and `tools/lights.py`.
 
 ## License
 

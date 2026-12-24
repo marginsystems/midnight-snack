@@ -225,6 +225,14 @@ export function createSpider({density = 1, seed = 7} = {}) {
       {
         vec3 spot = cameraPosition - vViewPosition * mat3(viewMatrix), dir = reflect(-geometryViewDir, geometryNormal) * mat3(viewMatrix), wn = geometryNormal * mat3(viewMatrix);
         radiance = reflected(spot + wn * .00002, dir, 1.6, normalize(directionalLights[0].direction * mat3(viewMatrix)), directionalLights[0].color) * 1.7;
+        #if NUM_POINT_LIGHTS > 0
+        // A flame is not a point: it stands in the eye as what it is, small and upright.
+        for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+          vec3 to = (pointLights[i].position + vViewPosition) * mat3(viewMatrix), c = pointLights[i].color; float t = dot(to, dir); if (t <= 0.) continue;
+          vec3 q = dir * t - to; float up = q.y / .0085, side = length(q.xz) / mix(.0034, .0012, smoothstep(-.3, 1., up));
+          radiance += vec3(1., .6, .22) * 70. * smoothstep(1., .5, length(vec2(side, up))) * min(1., c.r * 90.);
+        }
+        #endif
       }`)
   })(eyeMat.onBeforeCompile)
   const rimMat = lit(new T.MeshStandardMaterial({color: 0x0a0706, roughness: .5}), {bounceScale: 1})

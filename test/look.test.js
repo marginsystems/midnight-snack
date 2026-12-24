@@ -20,7 +20,7 @@ const SIZE = .0254 / 1.8, {lerp} = T.MathUtils
 // Somebody to hang a cape on, who faces +z. Joints in metres, before they are made small.
 function wearer() {
   const root = new T.Group(), joint = (x, y, z) => { const o = new T.Object3D(); o.position.set(x, y, z); root.add(o); return o }; root.scale.setScalar(SIZE)
-  const cape = createCape(new T.Scene(), {left: joint(.18, 1.45, 0), right: joint(-.18, 1.45, 0), neck: joint(0, 1.54, 0), chest: joint(0, 1.25, 0), pelvis: joint(0, .95, 0), legs: [.1, -.1].map(x => [.9, .5, .08].map(y => joint(x, y, 0)))}, SIZE)
+  const cape = createCape(new T.Scene(), {left: joint(.18, 1.45, 0), right: joint(-.18, 1.45, 0), neck: joint(0, 1.54, 0), chest: joint(0, 1.25, 0), pelvis: joint(0, .95, 0), legs: [.1, -.1].map(x => [.9, .5, .08].map(y => joint(x, y, 0))), arms: [.18, -.18].map(x => [[1.45, 0], [1.2, .12]].map(([y, z]) => joint(x, y, z)))}, SIZE)
   const walk = (seconds, speed, dt = 1 / 60) => { let highest = 0; for (let t = 0; t < seconds; t += dt) { root.position.z += speed * dt; root.updateMatrixWorld(true); cape.update(dt); highest = Math.max(highest, hem().y) } return highest }
   // The middle of the lower edge: how high above the table, and how far in front of whoever wears it.
   const hem = () => { const p = cape.mesh.geometry.attributes.position, n = 13; let y = 0, z = 0; for (let i = p.count - n; i < p.count; i++) { y += p.getY(i) / n; z += p.getZ(i) / n } return {y: y / SIZE, z: (z - root.position.z) / SIZE} }
