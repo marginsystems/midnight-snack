@@ -86,7 +86,7 @@ Then open `http://localhost:5231`.
 
 `npm test` checks the rules and the files. `npm run build` writes a static site to `dist/`, and `npm run check` opens it in a real browser, plays a little and fails on any error. `node tools/film.mjs media/film.mp4` records the trailer frame by frame.
 
-The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36` and `blender -b -P blender/tall.py -- 3072 256`, `node tools/pack.mjs`, `node tools/split.mjs` and `tools/lights.py`. After a change to the fruit bowl alone, [`blender/bowl.py`](blender/bowl.py) bakes only its patch of the light.
+The scene can be rebuilt from its Poly Haven sources: download the models named in the [credits](public/credits.txt), run `tools/sky.py`, then `blender -b -P blender/bake.py -- 3072:36` and `blender -b -P blender/tall.py -- 3072 256`, `node tools/pack.mjs`, `node tools/pages.mjs`, `node tools/split.mjs` and `tools/lights.py`. After a change to the fruit bowl alone, [`blender/bowl.py`](blender/bowl.py) bakes only its patch of the light.
 
 ## License
 

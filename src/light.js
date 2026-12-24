@@ -461,8 +461,6 @@ export const kind = name => OWN[name] || (/table wood/.test(name) ? 'table' : /c
 // environment only supplies reflections, dimmed where the bake is dark.
 export function baked(material, atlas, range) {
   const wax = /^wax/.test(material.name), surface = kind(material.name), sharp = SHARP.test(surface), drawn = /^(card|striker|splint|tin|sugar|bowl)$/.test(surface), close = drawn || !!material.map
-  // The edges of the pages are thinner than a dot of the light maps, so they take the mean of what is around them. Otherwise they show nothing but blocks.
-  const look = map => surface === 'paper' ? `broad(${map}, vLightMapUv)` : `texture2D(${map}, vLightMapUv)`
   if (drawn) material.defines = {...material.defines, USE_UV: ''}
   if (material.name === 'plaster') material.color.multiply(new T.Color(.6, .72, 1.1)) // yellow plaster turns olive in moonlight
   if (surface === 'tin') { material.metalness = .74; material.color.setRGB(.86, .87, .9) }
@@ -473,7 +471,7 @@ export function baked(material, atlas, range) {
     const round = /^(china|skin|rind|zest|bowl)$/.test(surface)
     // A cup is made of flat pieces, and the piece that turns away from the flame would cast a hard shadow on itself. So it looks for its shadow a millimetre further out.
     if (round) shader.vertexShader = shader.vertexShader.replace('#include <shadowmap_vertex>', T.ShaderChunk.shadowmap_vertex.replace('pointLightShadows[ i ].shadowNormalBias', '.0012'))
-    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}${surface === 'china' ? '#define CHINA\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;${surface === 'paper' ? 'vec4 broad(sampler2D m,vec2 uv){vec4 s=vec4(0.);for(int k=0;k<8;k++){float t=float(k)*2.4;s+=textureLod(m,uv+vec2(cos(t),sin(t))*sqrt(float(k)+.5)*2.2/vec2(textureSize(m,0)),1.6);}return s*.125;}\n' : ''}uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    shader.fragmentShader = `#define BAKED\n${round ? '#define ROUND\n' : ''}${surface === 'china' ? '#define CHINA\n' : ''}uniform float turn,fairyGlow;uniform vec4 cutaway,blockers[${BLOCKERS}];uniform sampler2D candles,fairy,tall,spines;uniform float tallGlow;uniform vec3 tallAt[3],tallNow;uniform vec3 warm,candleGlow,candle,nearest,tea,melt,teaAt[3];uniform float fill,kick;float relief=0.,shade=1.,rub=0.,even=0.,milk=0.,slick=0.,gilt=0.,bound=0.;vec2 wet=vec2(0.);\n` + china + noise + (sharp ? scanned : '') + puddle + (surface === 'tin' ? folding : '') + lens + '\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       ${surface === 'table' ? '' : `if (cutaway.w > 0.) { vec3 p = -vViewPosition; float t = dot(p, cutaway.xyz) / dot(cutaway.xyz, cutaway.xyz);
         float open = length(p - cutaway.xyz * t) / (cutaway.w * min(1., (1. - t) * 4.));
         if (t < .94 && smoothstep(1.2, .5, open) > fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * turn, vec2(.06711056, .00583715))))) discard; }`}`)
@@ -500,7 +498,7 @@ export function baked(material, atlas, range) {
         vec2 rise = vec2(dFdx(relief), dFdy(relief)), most = vec2(length(px), length(py)) * 1200.; rise = clamp(rise, -most, most);
         normal = normalize(abs(det) * normal + sign(det) * (rise.x * r1 + rise.y * r2) * .001); }` : ''}`)
       .replace('#include <lights_fragment_maps>', T.ShaderChunk.lights_fragment_maps
-        .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '').replace('vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );', `vec4 lightMapTexel = ${look('lightMap')}; lightMapTexel.rgb *= lightMapTexel.rgb * vec3(${NIGHT.join()}); // stored as its square root, see tools/lights.py${surface === 'table' ? '' : `
+        .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '').replace('vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );', `vec4 lightMapTexel = texture2D(lightMap, vLightMapUv); lightMapTexel.rgb *= lightMapTexel.rgb * vec3(${NIGHT.join()}); // stored as its square root, see tools/lights.py${surface === 'table' ? '' : `
         { float own = dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)), dim = own * ${range.toFixed(4)}; ${surface === 'china'
           // China is many small patches on the light map. A patch must not look at its neighbours there, or the foot of a cup shows them as steps.
           ? `lightMapTexel.rgb = mix(vec3(.8, 1.02, 1.3) * fill * ${(.62 / range).toFixed(4)}, lightMapTexel.rgb, smoothstep(fill * .5, fill * 2.6, dim));`
@@ -513,7 +511,7 @@ export function baked(material, atlas, range) {
       vec3 spot = cameraPosition - vViewPosition * mat3(viewMatrix), wn = nonPerturbedNormal * mat3(viewMatrix), bent = geometryNormal * mat3(viewMatrix);
       {
         // Each tea light: its baked light, bent by the relief of the surface, and for the nearest one the live shadow of whoever stands in it.
-        vec3 burn = ${look('candles')}.rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : surface === 'sugar' ? ' burn *= .42; // sugar beside a candle is the brightest thing there is, but it is not a lamp' : ''}
+        vec3 burn = texture2D(candles, vLightMapUv).rgb; burn *= burn * candleGlow;${wax ? ' burn *= .004; // its own flame stands on it, see above' : surface === 'sugar' ? ' burn *= .42; // sugar beside a candle is the brightest thing there is, but it is not a lamp' : ''}
         for (int i = 0; i < 3; i++) if (candle[i] > 0.) {
           vec3 l = teaAt[i] - spot; float d2 = dot(l, l); l /= sqrt(d2); float flatly = dot(wn, l);
           if (flatly > .01) burn[i] *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85);
@@ -523,8 +521,8 @@ export function baked(material, atlas, range) {
           #endif
         }
         // The tall candles by the window: three flames, close together, so one direction does for all of them.
-        float high = ${look('tall')}.r; high *= high; high *= high; { vec3 l = normalize(tallAt[0] - spot); float flatly = dot(wn, l); if (flatly > .01) high *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85); }
-        vec3 bulbs = ${look('fairy')}.rgb; irradiance += (burn.x + burn.y + burn.z + high * tallGlow) * warm + bulbs * bulbs * fairyGlow;
+        float high = texture2D(tall, vLightMapUv).r; high *= high; high *= high; { vec3 l = normalize(tallAt[0] - spot); float flatly = dot(wn, l); if (flatly > .01) high *= mix(1., clamp(max(0., dot(bent, l)) / max(flatly, .06), 0., 2.6), .85); }
+        vec3 bulbs = texture2D(fairy, vLightMapUv).rgb; irradiance += (burn.x + burn.y + burn.z + high * tallGlow) * warm + bulbs * bulbs * fairyGlow;
         ${surface === 'table' ? '' : 'irradiance += PI * atLens(cameraPosition - spot, bent);'}
         // The far lamps are too weak for shadows of their own. Where the night does not get in, they do not either.
         float nook = clamp(dot(lightMapTexel.rgb, vec3(.2126, .7152, .0722)) * ${(range * 7).toFixed(4)}, .3, 1.);

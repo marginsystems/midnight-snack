@@ -2,6 +2,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {NodeIO} from '@gltf-transform/core'
+import {ALL_EXTENSIONS} from '@gltf-transform/extensions'
+import {MeshoptDecoder} from 'meshoptimizer'
 import * as T from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -149,6 +153,23 @@ test('the further away, the fewer strands are drawn, and the shader leaves out t
   // Whatever the shader keeps has to be among them.
   const [, enough, least] = mesh.material.vertexShader.match(/clamp\(([\d.]+) \* shape\.y.*, ([\d.]+), 1\.\)/), {shape} = coat.attributes
   for (let i = some; i < ALL; i++) { const x = shape.getZ(i) * 57.31, kept = Math.min(1, Math.max(least, enough * shape.getY(i) * .003 * camera.projectionMatrix.elements[5] * 1080 / 2 / .5)); assert.ok(x - Math.floor(x) > kept, 'strand ' + i) }
+})
+test('what lies side by side on the pages of a book does so in the light maps too', async () => {
+  await MeshoptDecoder.ready; const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder': MeshoptDecoder}), isPaper = p => /book.*paper/.test(p.getMaterial()?.getName())
+  const books = (await io.read(fileURLToPath(new URL('../public/data/kitchen.glb', import.meta.url)))).getRoot().listNodes().filter(o => o.getMesh()?.listPrimitives().some(isPaper)); assert.equal(books.length, 5)
+  const DOT = 2 // a dot of the maps is so wide on the pages, mm
+  for (const node of books) {
+    const p = node.getMesh().listPrimitives().find(isPaper), [size] = node.getWorldScale(), [P, L] = ['POSITION', 'TEXCOORD_1'].map(n => p.getAttribute(n)), index = p.getIndices().getArray(), sides = [[], [], []], [a, b, c, n] = [0, 0, 0, 0].map(() => new T.Vector3()); let thin = 0, open = 0
+    for (let i = 0; i < index.length; i += 3) {
+      [a, b, c].forEach((v, k) => v.fromArray(P.getElement(index[i + k], [])).multiplyScalar(size * 1000)); n.crossVectors(b.clone().sub(a), c.clone().sub(a)); const area = n.length() / 2; n.normalize()
+      const side = [n.x > .8, n.x < -.8, n.z < -.8].indexOf(true); if (side < 0) continue; open++
+      const [q, r, s] = [0, 1, 2].map(k => L.getElement(index[i + k], []).map(v => v * 3072)), dots = Math.abs((r[0] - q[0]) * (s[1] - q[1]) - (s[0] - q[0]) * (r[1] - q[1])) / 2; if (dots * DOT * DOT < area / 2) thin++ // it has less than half of the dots it should have
+      for (const [v, l] of [[a, q], [b, r], [c, s]]) sides[side].push([side === 2 ? v.x : v.z, v.y, ...l])
+    }
+    assert.ok(open > 900 && thin < open * .03, `${node.getName()}: ${thin} of ${open} faces are squeezed together`)
+    // Corners less than half a dot apart on the book are never two dots apart in the maps.
+    for (const side of sides) { side.sort((x, y) => x[0] - y[0]); for (let i = 0; i < side.length; i++) for (let k = i + 1; k < side.length && side[k][0] - side[i][0] < DOT / 2; k++) if (Math.abs(side[k][1] - side[i][1]) < DOT / 2) assert.ok(Math.hypot(side[k][2] - side[i][2], side[k][3] - side[i][3]) < 2, node.getName() + ' falls apart') }
+  }
 })
 test('whoever lights the last candle under a leaping spider is not landed on, and it sits down at the flame', () => {
   const flame = new T.Vector3(0, .0245, -.056), seat = new T.Vector3(.02, 0, -.119)
