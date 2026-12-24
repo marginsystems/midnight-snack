@@ -34,7 +34,7 @@ let lens, world, level, litter, hero, hunter, fires, flame, sparks, puffs, dust,
 const input = new T.Vector2(), way = new V(), tmp = new V(), tmp2 = new V(), tip = new V()
 
 // ---------------------------------------------------------------- screens
-function screen(name) { game.screen = name; document.body.dataset.screen = name; $('#hud').inert = name !== 'play'; $('#menu').inert = name === 'play' }
+function screen(name) { game.screen = name; document.body.dataset.screen = name; $('#hud').inert = name !== 'play'; $('#menu').inert = $('#maker').inert = name === 'play' }
 function menu(kind, a, b, text, label, results) {
   screen(kind); hands.clear(); hint(''); document.exitPointerLock?.(); swap($('#titleA'), a); swap($('#titleB'), b); swap($('#story'), text); swap($('#label'), label)
   const r = $('#results'); if (results) r.innerHTML = results.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); r.classList.toggle('on', !!results)

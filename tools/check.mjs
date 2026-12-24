@@ -31,7 +31,7 @@ try {
   await drawn(page); step('draws again after a graphics reset'); await page.close()
 
   const pocket = await open(true), asked = []; pocket.on('request', r => asked.push(new URL(r.url()).pathname))
-  await pocket.goto(url, {waitUntil: 'commit'}); await ready(pocket); await pocket.tap('#play'); await at(pocket, 'play'); await drawn(pocket)
+  await pocket.goto(url, {waitUntil: 'commit'}); await ready(pocket); await pocket.tap('#play'); await at(pocket, 'play'); assert.ok(await pocket.evaluate(() => document.querySelector('#maker').inert), 'the credit cannot be reached during play'); await drawn(pocket)
   assert.ok(asked.some(p => p.includes('/data/phone/night.webp')) && !asked.some(p => /pictures-3|\/data\/(night|sky)\.webp/.test(p))); step('a phone plays, with the phone files alone')
   // The longest texts of every screen, on phones held both ways: nothing may leave the screen or lie on something else.
   await pocket.addStyleTag({content: '*{transition:none!important;animation:none!important}'})
@@ -44,7 +44,7 @@ try {
         const seen = parts.map(k => [k, $(k)]).filter(([, e]) => e.getBoundingClientRect().height > 1 && getComputedStyle(e).opacity !== '0' && getComputedStyle(e).display !== 'none').map(([k, e]) => [k, box(e)])
         seen.forEach(([k, a], i) => { if (a.left < -1 || a.right > innerWidth + 1 || a.top < -1 || a.bottom > innerHeight + 1) hits.add(name + ': ' + k + ' leaves the screen'); for (const [l, b] of seen.slice(i + 1)) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) hits.add(name + ': ' + k + ' on ' + l) })
       }
-      const menu = (screen, a, b, story, label, results) => { document.body.dataset.screen = screen; put({'#titleA': a, '#titleB': b, '#story': story, '#label': label}); $('#results').classList.toggle('on', !!results); $('#results').innerHTML = (results || []).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); look(screen, ['#menu h1', '#story', '#results', '#play', '#keys', '#maker', '#corner']) }
+      const menu = (screen, a, b, story, label, results) => { document.body.dataset.screen = screen; put({'#titleA': a, '#titleB': b, '#story': story, '#label': label}); $('#results').classList.toggle('on', !!results); $('#results').innerHTML = (results || []).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); look(screen, ['#menu h1', '#story', '#results', '#play', '#keys', '#maker', '#corner']); if (innerHeight > 340 && !$('#maker').checkVisibility({opacityProperty: true})) hits.add(screen + ': #maker is not there') }
       menu('menu', 'Midnight', 'Snack', 'You are one inch tall. The spider is hungry.\nLight three candles before your match burns out.', 'Strike a match')
       menu('pause', 'Hold', 'on', 'It will not pounce by candlelight.', 'Go on')
       menu('over', 'Midnight', 'snack', 'You were crunchy. Watch its front legs: when they go up, roll.', 'Strike another match', [['Time', '104.2 s'], ['Best', '26.1 s'], ['Dodged', 12], ['Candles', '2 of 3']])
@@ -52,6 +52,8 @@ try {
       return [...hits]
     }), [], width + ' by ' + height)
   }
+  await pocket.setViewportSize({width: 300, height: 330})
+  assert.deepEqual(await pocket.evaluate(() => { document.body.dataset.screen = 'menu'; return [Math.round(innerHeight - document.querySelector('#menu').getBoundingClientRect().bottom), getComputedStyle(document.querySelector('#maker')).display] }), [34, 'none'], 'a picture too low for the credit leaves no room for it')
   step('nothing covers anything on a phone, upright or on its side')
   assert.deepEqual(bad, []); step('no errors')
 } catch (e) { console.error(e, '\nErrors on the page:', bad); process.exitCode = 1 } finally { await browser.close(); await new Promise(r => server.httpServer.close(r)) }

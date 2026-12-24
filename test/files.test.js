@@ -17,3 +17,7 @@ test('a finger gets the phone version, unless the address says otherwise', () =>
 test('nothing is fetched from anywhere else', () => {
   const src = new URL('../src/', import.meta.url); for (const f of readdirSync(src, {recursive: true}).filter(f => f.endsWith('.js'))) assert.ok(!/fetch\(\s*['"`]https?:/.test(readFileSync(new URL(f, src), 'utf8')), f)
 })
+test('the start screen says who built the game, with a link', () => {
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), maker = page.match(/<a id="maker"[^>]*>[\s\S]*?<\/a>/)?.[0]; assert.ok(maker)
+  assert.match(maker, /href="https:\/\/mergestorm\.ai\//); assert.equal(maker.replace(/<[^>]*>/g, ''), 'Built by Mergestorm')
+})
