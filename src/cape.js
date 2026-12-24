@@ -36,7 +36,7 @@ export function createCape(scene, {left, right, neck, chest, pelvis, legs}, size
   cloth.customProgramCacheKey = () => 'cape'
   const mesh = new T.Mesh(geo, cloth); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.layers.enable(ACTORS); scene.add(mesh)
   // Four rails across the cloth, so that the picture knows how it moved.
-  const rails = [2, 6, 10, 14].map(j => { const o = new T.Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.row = j; return o }), solid = rails.map(on => ({on, a: new V(-.5, 0, 0), b: new V(.5, 0, 0), r: 2.1}))
+  const rails = [2, 6, 10, 14].map(j => { const o = new T.Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.row = j; return o }), solid = rails.map(on => ({on, a: new V(-.5, 0, 0), b: new V(.5, 0, 0), r: 2.8}))
   const L = new V(), R = new V(), N = new V(), C = new V(), P = new V(), across = new V(), up = new V(), back = new V(), mid = new V(), v = new V(), a = new V(), b = new V(), hit = new V(), seg = new T.Line3(), x = new V(), y = new V(), z = new V(); let clock = 0, first = true, push = 1
   function hang(k, i, out) { const t = i / (W - 1) * 2 - 1, bow = 1 - t * t; return out.copy(mid).addScaledVector(across, -t * .4 * -1).addScaledVector(up, (.045 + .045 * bow) * size).addScaledVector(back, (.03 + .1 * bow) * size) }
   function frame() { left.getWorldPosition(L); right.getWorldPosition(R); neck.getWorldPosition(N); chest.getWorldPosition(C); pelvis.getWorldPosition(P); across.subVectors(R, L); mid.addVectors(L, R).multiplyScalar(.5); up.subVectors(N, C).normalize(); back.crossVectors(across, up).normalize() }

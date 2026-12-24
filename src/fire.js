@@ -109,7 +109,7 @@ export function createFires(scene, level) {
       fairy = damp(fairy, wanted, 2.2, dt); fires.fairyGlow.value = fairy * level.light.fairy * Math.PI * 4.6
       teas.forEach((t, i) => {
         t.since += dt; t.level = damp(t.level, t.on ? 1.32 : 0, t.on ? 3.4 : 7, dt); t.flame.update(dt, time + i * 3.7, t.on ? 1 : 0, camera)
-        const now = t.level * (1 + wobble(time, i * 7) * .8 + .5 * Math.exp(-t.since * 3.2) * (t.on ? 1 : 0)); fires.candle.value.setComponent(i, now * CANDELA); fires.candleGlow.value.setComponent(i, now * level.light.candles * Math.PI); fires.tea.value.setComponent(i, now)
+        const now = t.level * (1 + wobble(time, i * 7) * .8 + .5 * Math.exp(-t.since * 3.2) * (t.on ? 1 : 0)); fires.candle.value.setComponent(i, now * CANDELA); fires.candleGlow.value.setComponent(i, now * level.light.candles * Math.PI); fires.tea.value.setComponent(i, now); fires.melt.value.setComponent(i, t.on ? 1 - Math.exp(-t.since / 2.2) : 0)
       })
       order.sort((a, b) => (teas[b].on - teas[a].on) || teas[a].at.distanceToSquared(near) - teas[b].at.distanceToSquared(near))
       ;[taper, ...rest].forEach((l, k) => { const t = teas[order[k]]; l.position.copy(t.at); l.position.x += wobble(time * .7, 3) * .006; l.position.z += wobble(time * .8, 5) * .006; l.intensity = fires.candle.value.getComponent(order[k]) })
@@ -137,10 +137,10 @@ export function createPuffs(scene) {
   const n = 64, g = new T.InstancedBufferGeometry(), at = new Float32Array(n * 4), look = new Float32Array(n * 4), list = Array.from({length: n}, () => ({p: new V(0, -9, 0), v: new V(), left: 0, life: 1, from: 0, to: 0, dark: 0})); let next = 0
   g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('at', new T.InstancedBufferAttribute(at, 4)); g.setAttribute('look', new T.InstancedBufferAttribute(look, 4)); g.instanceCount = n
   const uniforms = {match: {value: new V()}, glow: {value: 0}, candle: fires.candle, teaAt: fires.teaAt, warm: fires.warm, fairyGlow: fires.fairyGlow}
-  const m = new T.ShaderMaterial({transparent: true, depthWrite: false, uniforms, vertexShader: `attribute vec4 at,look;varying vec2 vQ;varying vec4 vLook;varying vec3 vP;void main(){vQ=position.xy;vLook=look;vec4 v=viewMatrix*vec4(at.xyz,1.);float c=cos(look.y),s=sin(look.y);v.xy+=vec2(c*position.x-s*position.y,s*position.x+c*position.y)*at.w;vP=at.xyz;gl_Position=projectionMatrix*v;}`,
-    fragmentShader: `uniform vec3 match,candle,teaAt[3],warm;uniform float glow,fairyGlow;varying vec2 vQ;varying vec4 vLook;varying vec3 vP;
+  const m = new T.ShaderMaterial({transparent: true, depthWrite: false, uniforms, vertexShader: `attribute vec4 at,look;varying vec2 vQ;varying vec4 vLook;varying vec3 vP;varying float vH;void main(){vQ=position.xy;vLook=look;vec4 v=viewMatrix*vec4(at.xyz,1.);float c=cos(look.y),s=sin(look.y);v.xy+=vec2(c*position.x-s*position.y,s*position.x+c*position.y)*at.w;vP=at.xyz;vH=(inverse(viewMatrix)*v).y/at.w;gl_Position=projectionMatrix*v;}`,
+    fragmentShader: `uniform vec3 match,candle,teaAt[3],warm;varying float vH;uniform float glow,fairyGlow;varying vec2 vQ;varying vec4 vLook;varying vec3 vP;
     float lot(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lot(i),lot(i+vec2(1,0)),f.x),mix(lot(i+vec2(0,1)),lot(i+vec2(1,1)),f.x),f.y);}
-    void main(){float r=length(vQ);if(r>1.)discard;float n=soft(vQ*2.2+vLook.y*9.)*.6+soft(vQ*5.+vLook.y*5.)*.4,a=smoothstep(1.,.1,r+(n-.5)*.9)*vLook.x;
+    void main(){float r=length(vQ);if(r>1.)discard;float n=soft(vQ*2.2+vLook.y*9.)*.6+soft(vQ*5.+vLook.y*5.)*.4,a=smoothstep(1.,.1,r+(n-.5)*.9)*vLook.x*smoothstep(0.,.7,vH); // it thins out toward the table, or the table would cut it off
     vec3 l=vec3(.02,.034,.058)+vec3(1.,.55,.2)*fairyGlow*.05,d=match-vP;l+=warm*glow/(dot(d,d)+.0009)*.05;for(int i=0;i<3;i++){d=teaAt[i]-vP;l+=warm*candle[i]/(dot(d,d)+.0009)*.05;}l=.55*(1.-exp(-l*1.8));
     gl_FragColor=vec4(l*mix(vec3(1.),vec3(.9,.7,.52),vLook.z),a);}`})
   const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 3; scene.add(o)

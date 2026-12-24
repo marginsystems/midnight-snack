@@ -14,11 +14,11 @@ const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMateri
 const u = value => ({value})
 export const ACTORS = 6 // the layer of everything that moves
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
-export const HAZE = new T.Vector4(.74, .74, .52, .42)
+export const HAZE = new T.Vector4(.42, .5, .52, .42)
 // The mood of the night. air: what the mist makes of moonlight. gleam: how bright a reflection in bare wood may get, and
 // damp: how wet the table is where nothing was spilled. halo: the glow around bright things. rich, deep: colour and contrast.
 // edge: how dark the corners are. teal: how far the shadows turn toward it.
-export const MOOD = {air: u(new T.Vector3(.4, .87, 1.06)), gleam: u(6), damp: u(.5), halo: u(.1), rich: u(1.48), deep: u(.55), edge: u(.7), teal: u(1)}
+export const MOOD = {air: u(new T.Vector3(.4, .87, 1.06)), gleam: u(6), damp: u(.5), halo: u(.1), rich: u(1.41), deep: u(.55), edge: u(.7), teal: u(1)}
 
 export function createLens(canvas, scene, camera, moon, match, taper) {
   const renderer = new T.WebGLRenderer({canvas, powerPreference: 'high-performance', alpha: false, antialias: false})
@@ -89,8 +89,8 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     gl_FragColor=vec4(sum,exp(-swallowed));
   }`)
   // Puts the mist in front of the picture, and the picture into the wet table.
-  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), turn, wet: u(1), gleam: MOOD.gleam, damp: MOOD.damp}, `
-  uniform sampler2D frame,depth,fog;uniform vec2 pixel;uniform mat4 inverse,screen;uniform vec3 eye;uniform float turn,wet,gleam,damp;
+  const mWhole = pass({frame: u(frame.texture), depth: common.depth, fog: u(fog.texture), pixel: common.pixel, ...eyes3, screen: u(new T.Matrix4()), before: u(new T.Matrix4()), soft: u(null), movers: u([new T.Vector4(0, -9, 0, 0), new T.Vector4(0, -9, 0, 0)]), turn, wet: u(1), gleam: MOOD.gleam, damp: MOOD.damp}, `
+  uniform sampler2D frame,depth,fog,soft;uniform vec2 pixel;uniform mat4 inverse,screen,before;uniform vec4 movers[2];uniform vec3 eye;uniform float turn,wet,gleam,damp;
   ${zfn}${puddle}
   vec3 place(vec2 uv,float z){vec4 w=inverse*vec4(uv*2.-1.,z*2.-1.,1.);return w.xyz/w.w;}
   void main(){
@@ -98,30 +98,39 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     if(wet>0.&&abs(p.y)<.0007+far*.0012&&abs(p.x)<.858&&abs(p.z)<.478){
       vec2 w=wetness(p.xz);w.x=max(w.x,damp);vec3 v=normalize(p-eye);float n1=fract(hash(gl_FragCoord.xy)+turn*.618034),n2=fract(hash(gl_FragCoord.yx+17.)+turn*.7548777);
       // Water is a mirror. A film or bare varnish only smears what it reflects.
-      float rough=mix(mix(.052,.026,w.x),.0025,w.y),a=n1*6.2832,r=sqrt(n2)*rough;vec2 tilt=vec2(cos(a),sin(a))*r+(vec2(soft2(p.xz*240.),soft2(p.xz*240.+7.))-.5)*mix(.05,.012,w.y);
+      float rough=mix(mix(.052,.026,w.x),.0025,w.y),a=n1*6.2832,r=sqrt(n2)*rough*.3; // most of the roughness is in the looks below: a ray for every pixel would sparkle
+      vec2 wave=(vec2(soft2(p.xz*240.),soft2(p.xz*240.+7.))-.5)*mix(.05,.012,w.y)*(1.-smoothstep(.0015,.005,far*pixel.y/max(-v.y,.02))),tilt=vec2(cos(a),sin(a))*r+wave;
       vec3 n=normalize(vec3(tilt.x,1.,tilt.y)),d=reflect(v,n);d.y=max(d.y,.004);
       float fresnel=mix(.03,.02,w.y)+pow(clamp(1.-dot(-v,n),0.,1.),5.)*mix(mix(.3,.62,w.x),1.,w.y),t=.0006+n2*.0008,step1=.0011;
       if(fresnel>.012){
         // open: the last place on its way where nothing stood before the ray.
-        vec3 got=vec3(0.);float hit=1.,was=0.;vec2 at=vUv,open=vUv;bool ahead=true;
+        vec3 got=vec3(0.);float hit=1.,was=0.;vec2 at=vUv,open=vUv;bool ahead=true,met=false;
         for(int i=0;i<34;i++){
           was=t;t+=step1*(.75+.5*n1);step1*=1.2;vec4 q=screen*vec4(p+d*t,1.);if(q.w<=0.){hit=0.;break;}at=q.xy/q.w*.5+.5;if(at.x<0.||at.y<0.||at.x>1.||at.y>1.){hit=0.;break;}
           float deep=q.w-metres(texture2D(depth,at).x);
           if(deep<=0.){open=at;ahead=true;continue;}
           if(deep<step1*1.6+.004){
             float lo=was,hi=t;for(int k=0;k<5;k++){float m=(lo+hi)*.5;q=screen*vec4(p+d*m,1.);at=q.xy/q.w*.5+.5;deep=q.w-metres(texture2D(depth,at).x);if(deep>0.)hi=m;else lo=m;}
-            if(abs(deep)<.0007+step1*.12){open=at;break;}
-            // It went behind the edge of something, and what is there cannot be seen from here. What can be seen right beside that edge stands in for it,
-            // unless the ray comes out again on the other side: a match is thin, and the ray goes on behind it.
-            if(ahead){q=screen*vec4(p+d*lo,1.);at=q.xy/q.w*.5+.5;vec2 back=open-at;open=at+back*min(1.,3./max(length(back/pixel),.001));}
+            if(abs(deep)<.0007+step1*.12){open=at;met=true;break;}
           }
+          // It went behind the edge of something, and what is there cannot be seen from here. Behind a bowl or a saucer that is its own underside,
+          // so the last bit of it that can be seen stands in for the rest. Whoever leaps has nothing but air behind them, and there it is what can be seen
+          // right beside that edge. If the ray comes out again on the other side, it goes on: a match is thin.
+          if(ahead){vec3 o=place(at,texture2D(depth,at).x);if(distance(o,movers[0].xyz)>movers[0].w&&distance(o,movers[1].xyz)>movers[1].w)open=at;}
           ahead=false;
+        }
+        // Where nothing on the table is in its way, the ray goes on into the room. What is out of focus there is out of focus in the mirror too,
+        // so it comes from the last picture, which has it blurred already. Varnish draws a lamp out into a long streak.
+        if(hit>0.&&(metres(texture2D(depth,open).x)>.5||!met&&ahead)){
+          vec4 q=before*vec4(p+reflect(v,normalize(vec3(wave.x,1.,wave.y)))*2.4,1.);vec2 o=q.xy/q.w*.5+.5;float all=0.;hit=0.;
+          if(q.w>0.)for(int k=0;k<7;k++){float y=(float(k)-3.+n1-.5)/3.;vec2 u=o+vec2((n2-.5)*(.1-v.y)*pixel.x/pixel.y,y)*rough*2.2,e=smoothstep(vec2(0.),vec2(.07),u)*smoothstep(vec2(0.),vec2(.07),1.-u);float g=exp(-2.2*y*y);all+=g;vec3 l=texture2D(soft,u).rgb;got+=l*min(1.,gleam/max(l.r,max(l.g,max(l.b,.001))))*e.x*e.y*g;}
+          got/=max(all,.001);
         }
         // It fades where the ray itself comes near the edge of the picture, also when something else stands in for what it met.
         vec2 e=smoothstep(vec2(0.),vec2(.08),at)*smoothstep(vec2(0.),vec2(.08),1.-at);at=open;
-        if(hit>0.){float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*.9*t/(far+t),.045);
+        if(hit>0.){float most=mix(gleam,9.,w.y),there=metres(texture2D(depth,at).x),smear=min(rough*1.2*t/(far+t),.05);
           // One ray in a hundred meets a small lamp far away, and that would be a bright dot in the varnish. So each looks around a little where it ends.
-          int looks=smear>.004?6:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+.5)/6.);o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
+          int looks=smear>.0015?7:1;for(int k=0;k<looks;k++){vec2 o=at;if(looks>1){float b=a+float(k)*2.399963,s=smear*sqrt((float(k)+n2)/float(looks));o+=vec2(cos(b)*pixel.x/pixel.y,sin(b))*s;if(metres(texture2D(depth,o).x)<there*.6)o=at;}
             vec4 air=texture2D(fog,o);vec3 g=texture2D(frame,o).rgb*air.a+air.rgb;got+=g*min(1.,most/max(g.r,max(g.g,max(g.b,.001))));}
           got*=e.x*e.y/float(looks);}
         c+=got*fresnel*wet;
@@ -216,7 +225,7 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     common.time.value = time; common.sharp.value.set(near, far); common.aperture.value = aperture
     steady.nudge(W, H); renderer.setRenderTarget(frame); renderer.render(scene, camera)
     const f = mFog.uniforms, m = mWhole.uniforms
-    f.inverse.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); f.eye.value.copy(camera.position); m.screen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); m.wet.value = wet
+    f.inverse.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); f.eye.value.copy(camera.position); m.before.value.copy(m.screen.value); m.movers.value.forEach((v, i) => { const one = cast[i]; if (one) { v.setFromMatrixPosition(one.root.matrixWorld); v.y += one.up || 0; v.w = one.wide } else v.set(0, -9, 0, 0) }); m.soft.value = bokeh.texture; m.screen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); m.wet.value = wet
     f.mist.value = mist; f.drift.value ||= drift(); f.moonMap.value = moon.shadow.map.texture; f.moonMatrix.value.copy(moon.shadow.matrix); f.moonDir.value.copy(moon.position).sub(moon.target.position).normalize(); f.moonColor.value.copy(moon.color).multiplyScalar(moon.intensity)
     f.matchMap.value = match.shadow.map?.texture; f.matchAt.value.copy(match.position); f.matchGlow.value.set(match.color.r, match.color.g, match.color.b).multiplyScalar(match.shadow.map ? match.intensity : 0); f.side.value = match.shadow.mapSize.x
     f.taperMap.value = taper.shadow.map?.texture; f.taperSide.value = taper.shadow.mapSize.x

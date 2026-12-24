@@ -40,7 +40,7 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 - When it raises its front legs, it is about to pounce. Roll.
 - Two bites and you are breakfast.
 
-![The whole kitchen table with all the lights on: books, cake, croissant, tea set, and next to the tipped cup a tiny figure with a match and a spider](docs/kitchen.jpg)
+![The whole kitchen table with all the lights on: books, cake, croissant, tea set, and in front of the books a candle with a tiny figure in red beside it](docs/kitchen.jpg)
 
 ## Inside the game
 
@@ -48,16 +48,17 @@ It is a small open-source browser game made with **Three.js** and WebGL 2. A rou
 | --- | --- |
 | A kitchen lit by the moon | [Cycles](blender/bake.py) bakes the bounced light three times: the night, each of the three candles, and the string of lights. The game [mixes them](src/light.js) as you light things. The moon and its shadows stay live. |
 | A match that lights the room | [One live point light](src/fire.js) with real shadows, a flame drawn in a shader, and a stick that chars as it burns. |
-| Candles | The baked glow fades in with the flame. A second live light draws [only the shadows of things that move](src/lens.js). |
+| Candles | The baked glow fades in with the flame, and [the wax](src/light.js) glows from the wick outwards, melts and mirrors it. A second live light draws [only the shadows of things that move](src/lens.js). |
 | Light in the air | [Fog marched through the moon's and the match's shadow maps](src/lens.js), so beams have edges, with [drifting noise](src/mist.js) in it. |
 | The room behind the flame | It is always out of focus, so [it only has to shine in the right places](src/far.js): a tree, a wreath on the door, fairy lights, a lamp between the jam jars, fish in a tank. [One short list](src/lamps.js) says how much of that light hangs in the air and falls on the table. |
+| Wood | [Growth rings, pores and wear](src/light.js), worked out in millimetres. The table is walnut, and the fruit bowl is turned from one piece, so its rings run round it. |
 | Things you walk right up to | Scans run out of detail when you are an inch tall. [Every surface adds the next step down](src/light.js): pores, crumbs, crackled glaze, threads. What you see from closest keeps [a sharp grey picture of its scan](tools/fine.mjs), and the books have [titles of their own](src/spines.js). |
 | The spider | The [body, legs and instanced fur](src/spider.js) of Spider Simulator, three times as large. It still walks through [a kitchen of its own size](src/hunter.js): only the way back is scaled, and its clock runs slower, as it does for large animals. |
 | Its hunt | It darts, freezes, watches, darts again. [It crouches, raises its front legs and leaps](src/hunter.js) at where you are going to be. Whoever runs away has it right behind them. |
 | Somebody who knows they are hunted | They [keep their eyes on it](src/guard.js), bend their knees, hold the match between them and it, and look over their shoulder while they run. All of it is added to ordinary walking and running clips. |
 | A face you can always see | When the spider is in front of you, [the lens swings round](src/camera.js) until both eyes are clear of your back. Your steering does not turn with it. |
 | Up and away | When the third candle burns, the lens [looks for a free way](src/ending.js) over books, cake and candlesticks, and does not stop until the whole table is in the picture. |
-| Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. |
+| Eyes in the dark | [Two glints](src/glints.js), brightest when your match shines straight at them. As soon as the real eyes are large enough to be seen, they are gone. |
 | The red cape | [Cloth in 221 points](src/cape.js), held at the shoulders, pushed out by the body, and lit through by the flame. |
 | Frames that hold still | [Each picture is blended with the ones before it](src/steady.js). The bones of both figures are followed, so nothing smears. |
 | Fingerprints of scale | [A lens for something an inch tall](src/lens.js): shallow focus, bloom, and [crumbs, crust and spilled sugar](src/crumbs.js) underfoot. |

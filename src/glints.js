@@ -13,9 +13,11 @@ export function createGlints(scene, level) {
     update(time, hunter, camera, fires, flame) {
       const at = eyes.geometry.attributes.position, k = eyes.geometry.attributes.k, head = hunter.spider.head.matrixWorld; let high = camera.userData.high || innerHeight * Math.min(2, devicePixelRatio); eyes.material.uniforms.high.value = high
       const far = hunter.eyes.distanceTo(camera.position), near = Math.min(1, fires.match.intensity / .006), dark = 1 - clamp(fires.match.intensity / .0125 * .03 / (hunter.eyes.distanceToSquared(fires.match.position) * 30 + .02), 0, .85)
+      // They stand for eyes too small to be seen. As soon as the real ones can be, the dots are gone.
+      const small = 1 - smoothstep(.00356 * camera.projectionMatrix.elements[5] / far, .028, .036)
       // A blink now and then, so nobody takes them for two dewdrops.
       const blink = time % 4.7 < .11 || (time + 1.9) % 7.3 < .09 ? 0 : 1
-      EYES.forEach(([x, y, z, r], i) => { p.set(x, y, z).applyMatrix4(head); dir.set(x * .06, 0, 1).transformDirection(head); to.subVectors(camera.position, p).normalize(); const see = smoothstep(dir.dot(to), .25, .8); at.setXYZ(i, p.x + to.x * .0032, p.y + to.y * .0032, p.z + to.z * .0032); k.setXY(i, see * blink * dark * smoothstep(far, lerp(.02, .1, near), lerp(.1, .32, near)) * (i < 2 ? 1.3 : .8) * (1 - fires.fairy), r * .001 * 2.7) }); at.needsUpdate = k.needsUpdate = true
+      EYES.forEach(([x, y, z, r], i) => { p.set(x, y, z).applyMatrix4(head); dir.set(x * .06, 0, 1).transformDirection(head); to.subVectors(camera.position, p).normalize(); const see = smoothstep(dir.dot(to), .25, .8); at.setXYZ(i, p.x + to.x * .0032, p.y + to.y * .0032, p.z + to.z * .0032); k.setXY(i, see * blink * dark * small * smoothstep(far, lerp(.02, .1, near), lerp(.1, .32, near)) * (i < 2 ? 1.3 : .8) * (1 - fires.fairy), r * .001 * 2.7) }); at.needsUpdate = k.needsUpdate = true
     }
   }
 }
