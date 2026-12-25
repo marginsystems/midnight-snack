@@ -88,9 +88,11 @@ function bitten() {
 }
 function finish() {
   const won = game.won, time = game.time, best = store.get(), top = won && (!best || time < best); if (top) store.set(time)
-  if (won) window.OWA?.score?.(points(game), {unit: 'pts'})
-  const clockText = t => t.toFixed(1) + ' s'
-  menu('over', won ? 'Sweet' : 'Midnight', won ? 'dreams' : 'snack', won ? texts.won : texts.lost + ' ' + [texts.lostNoCandle, texts.lostOneCandle, texts.lostTwoCandles][game.lit], won ? 'Once more' : 'Strike another match', [[top ? 'Best time' : 'Time', clockText(time)], ...(best && !top ? [['Best', clockText(best)]] : []), ['Dodged', game.dodged], ['Candles', game.lit + ' of 3']])
+  const worth = points(game); window.OWA?.score?.(worth, {unit: 'pts'})
+  const clockText = t => t.toFixed(1) + ' s', ran = [top ? 'Best time' : 'Time', clockText(time)], record = best && !top ? [['Best', clockText(best)]] : []
+  // Four numbers are the most that fit on a phone held sideways. After a loss the time to beat says more than the time it took.
+  const tally = won ? [ran, ...record, ['Dodged', game.dodged]] : [...(best ? record : [ran]), ['Dodged', game.dodged], ['Candles', game.lit + ' of 3']]
+  menu('over', won ? 'Sweet' : 'Midnight', won ? 'dreams' : 'snack', won ? texts.won : texts.lost + ' ' + [texts.lostNoCandle, texts.lostOneCandle, texts.lostTwoCandles][game.lit], won ? 'Once more' : 'Strike another match', [['Points', worth.toLocaleString('en-US')], ...tally])
 }
 const teaReach = () => fires.teas.map(t => (t.reach = SAFE, t))
 function play(dt, real) {

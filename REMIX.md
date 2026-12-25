@@ -34,7 +34,8 @@ They are all in `src/remix.config.js`, with the unit and a sensible range next t
 | `hunter.firstWait`, `hunter.restSeconds`, `hunter.restSecondsInDark`, `hunter.warningSeconds` | How long it waits at the start, between attacks, and between its warning and the leap (calm, angry) | 0 to 10, 2 to 20, 1 to 10, .4 to 2 |
 | `hunter.angerPerCandle`, `hunter.biteReach`, `hunter.watchDistance`, `hunter.starts` | How much wilder each candle makes it, how easily it bites, how far off it lurks, where it starts | 0 to .6, .012 to .03, .18 to .4 |
 | `hunter.coatColor`, `hunter.coatColor2`, `hunter.faceColor`, `hunter.paleColor`, `hunter.spotColor`, `hunter.eyeGlow`, `hunter.jawColors` | Its colors | 0 to 1 each, the jaws hex |
-| `points.base`, `points.perSecond`, `points.perDodge`, `points.perLife` | The score of a won night | see the file |
+| `points.base`, `points.perSecond`, `points.perDodge`, `points.perLife`, `points.leastWon` | The score of a won night | see the file |
+| `points.perCandle`, `points.perDodge` | The score of a lost night, always under `points.leastWon` | 0 to 5000, 0 to 1000 |
 | `look.exposure`, `look.moonColor`, `look.leapSlowMotion`, `look.dodgeSlowMotion` | Brightness of the picture, color of the moonlight, how slow time gets when it leaps or misses | 1.2 to 4, 0 to 1 each, .2 to 1 |
 | `texts.warning`, `texts.lost`, `texts.won` and the others | What the game says while it runs | about as long as now |
 

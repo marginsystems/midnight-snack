@@ -47,7 +47,8 @@ try {
       const menu = (screen, a, b, story, label, results) => { document.body.dataset.screen = screen; put({'#titleA': a, '#titleB': b, '#story': story, '#label': label}); $('#results').classList.toggle('on', !!results); $('#results').innerHTML = (results || []).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); look(screen, ['#menu h1', '#story', '#results', '#play', '#keys', '#maker', '#corner']); if (innerHeight > 340 && !$('#maker').checkVisibility({opacityProperty: true})) hits.add(screen + ': #maker is not there') }
       menu('menu', 'Midnight', 'Snack', 'You are one inch tall. The spider is hungry.\nLight three candles before your match burns out.', 'Strike a match')
       menu('pause', 'Hold', 'on', 'It will not pounce by candlelight.', 'Go on')
-      menu('over', 'Midnight', 'snack', 'You were crunchy. Watch its front legs: when they go up, roll.', 'Strike another match', [['Time', '104.2 s'], ['Best', '26.1 s'], ['Dodged', 12], ['Candles', '2 of 3']])
+      menu('over', 'Midnight', 'snack', 'You were crunchy. Watch its front legs: when they go up, roll.', 'Strike another match', [['Points', '2,999'], ['Time', '104.2 s'], ['Dodged', 12], ['Candles', '2 of 3']])
+      menu('over', 'Sweet', 'dreams', 'Every light is on. It only wanted to get warm.', 'Once more', [['Points', '10,450'], ['Time', '104.2 s'], ['Best', '26.1 s'], ['Dodged', 12]])
       document.body.dataset.screen = 'play'; for (const text of ['It got a taste. Once more and you are breakfast', 'In the dark it is not afraid. Find a match!']) { put({'#hint': text}); $('#hint').classList.add('on'); look('play', ['#lights', '#hint', '#stick', '#roll', '#corner']) }
       return [...hits]
     }), [], width + ' by ' + height)

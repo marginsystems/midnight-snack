@@ -19,9 +19,14 @@ test('the picture rate changes nothing', () => {
   assert.ok(Math.abs(at(1 / 30) - at(1 / 144)) < .01)
 })
 test('a match that is out stays out until another is struck, and the clock goes on', () => { const g = blank(); assert.deepEqual(burn(g, 3), []); assert.equal(g.left, 1); assert.ok(g.time > 2.9) })
-test('quicker, bolder and less bitten is worth more, and winning is always worth something', () => {
-  const of = o => points(Object.assign(blank(), {time: 40}, o))
-  assert.ok(of({time: 30}) > of({})); assert.ok(of({dodged: 3}) > of({})); assert.ok(of({lives: 1}) < of({lives: 2})); assert.ok(of({time: 9999}) >= 100)
+test('quicker, bolder and less bitten is worth more', () => {
+  const of = o => points(Object.assign(blank(), {time: 40, won: true, lit: 3}, o))
+  assert.ok(of({time: 30}) > of({})); assert.ok(of({dodged: 3}) > of({})); assert.ok(of({lives: 1}) < of({lives: 2}))
+})
+test('a lost night counts its candles and dodges, and never as much as the slowest win', () => {
+  const lost = o => points(Object.assign(blank(), {time: 40, lives: 0}, o)), slowest = points(Object.assign(blank(), {time: 9999, won: true, lit: 3, lives: 1}))
+  assert.equal(lost({}), 0); assert.ok(lost({lit: 1}) > lost({})); assert.ok(lost({lit: 2}) > lost({lit: 1})); assert.ok(lost({dodged: 1}) > 0); assert.ok(lost({lit: 1, dodged: 2}) > lost({lit: 1}))
+  assert.equal(lost({lit: 1, time: 5}), lost({lit: 1, time: 500})); for (const dodged of [0, 5, 50, 500]) assert.ok(lost({lit: 2, dodged}) < slowest)
 })
 test('what lies on the table is on the table, and the spare matches are not on top of the start', () => {
   for (const [x, z] of [...MATCHES, [START.x, START.z]]) assert.ok(Math.abs(x) < .8 && Math.abs(z) < .44)

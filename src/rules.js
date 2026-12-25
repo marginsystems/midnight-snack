@@ -14,4 +14,8 @@ export function rules(g, dt, {fast = false, rolling = false, near = false} = {})
   if (g.left > .3) g.low = false
   return ''
 }
-export const points = g => Math.max(100, Math.round(worth.base - g.time * worth.perSecond + g.dodged * worth.perDodge + (g.lives - 1) * worth.perLife))
+// A night that was lost counts too, for its candles and dodges, but any win is worth more.
+export const points = g => {
+  const bold = g.dodged * worth.perDodge
+  return Math.round(g.won ? Math.max(worth.leastWon, worth.base - g.time * worth.perSecond + bold + (g.lives - 1) * worth.perLife) : Math.min(worth.leastWon - 1, g.lit * worth.perCandle + bold))
+}

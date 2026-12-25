@@ -54,12 +54,15 @@ export const REMIX = {
     jawColors: [0x12a06a, 0x0b7f8a], // its two shining jaws, above and below. These two are ordinary hex colors
     eyeGlow: [1, .78, .42] // the two glints in the dark. 0 to 1 each
   },
-  // What a night is worth on the arcade: base - perSecond * seconds + perDodge * dodged + perLife * lives left over.
+  // What a night is worth on the arcade. Won: base - perSecond * seconds + perDodge * dodged + perLife * lives left over,
+  // and never less than leastWon. Lost: perCandle * candles + perDodge * dodged, and always less than leastWon.
   points: {
     base: 10000, // 1000 to 100000
     perSecond: 60, // taken away every second. 0 to 200
     perDodge: 150, // for a leap that missed. 0 to 1000
-    perLife: 500 // for each bite that was still allowed. 0 to 5000
+    perLife: 500, // for each bite that was still allowed. 0 to 5000
+    perCandle: 1000, // for each candle that was lit in a night that was lost. 0 to 5000
+    leastWon: 3000 // the slowest win. More than two candles are worth. 100 to 20000
   },
   // How it looks as a whole. Most of the light is baked, see REMIX.md.
   look: {
