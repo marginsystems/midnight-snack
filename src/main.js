@@ -23,6 +23,7 @@ import {printSpines} from './spines.js'
 import {MATCHES, REACH, SAFE, START, blank, points, rules} from './rules.js'
 import {createFilm} from './film.js'
 import {breath, createFar, glow} from './far.js'
+import {createLifecycle, disposeScene, releaseRenderer} from './lifecycle.js'
 import {REMIX} from './remix.config.js'
 
 const V = T.Vector3, {clamp, damp, lerp, smoothstep} = T.MathUtils, {texts} = REMIX
@@ -30,7 +31,7 @@ const query = new URLSearchParams(location.search), coarse = matchMedia('(pointe
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .0035, 14), sky = createSun(), {sun: moon, close} = sky
 const game = Object.assign(blank(), {screen: 'loading'}), audio = createAudio()
 const store = {get() { try { return Number(localStorage.getItem('midnight-snack')) || this.v || 0 } catch { return this.v || 0 } }, set(v) { this.v = v; try { localStorage.setItem('midnight-snack', v) } catch {} }}
-let lens, world, level, litter, hero, hunter, fires, flame, sparks, puffs, dust, cam, ending, eyesight, room, spare = [], glints, film = null, clock = 0, dawn = 0, awake = false
+let lens, world, coming, level, litter, hero, hunter, fires, flame, sparks, puffs, dust, cam, ending, eyesight, room, spare = [], glints, film = null, clock = 0, dawn = 0, awake = false, sharpenTimer = null
 const input = new T.Vector2(), way = new V(), tmp = new V(), tmp2 = new V(), tip = new V()
 
 // ---------------------------------------------------------------- screens
@@ -159,31 +160,59 @@ function draw(real) {
   dawn = Math.min(1, dawn + real / 1.6); close.shadow.radius = (turn.value + 1) % 32; const lost = game.over && !game.won ? smoothstep(game.over, .4, 2.6) : 0, clear = Math.max(fires.fairy, game.won ? smoothstep(game.over, .7, 3) : 0) // up there it is a long way through the mist, so it lifts
   lens.render({time: clock, near: cam.near, far: cam.back, aperture: cam.open, fade: Math.max(1 - smoothstep(dawn, 0, 1), film?.fade || 0), exposure: EXPOSURE * iris * (1 - .45 * lost), grey: lost * .55, cold: 1 - .8 * fires.fairy, mist: 1 - .86 * clear, cast: [{root: hero.rig, solid: hero.solid, wide: .036, up: .02}, {root: hunter.spider.root, solid: hunter.solid, wide: .075}]})
 }
-let last = 0, faults = 0, lost = false
-function loop(now) {
-  requestAnimationFrame(loop); const ms = now - last; last = now; if (!awake || lost || window.__manual || faults > 30) return
-  try { tick(Math.min(.05, ms / 1000)); faults = 0; if (ms < 200) lens.adapt(ms) } catch (e) { console.error(e); if (++faults > 30) stuck('Something went wrong in the kitchen.') }
+let faults = 0
+function disposeAll() {
+  clearTimeout(sharpenTimer); sharpenTimer = null
+  removeEventListener('resize', turned)
+  awake = false
+  try { room?.dispose?.() } catch {}
+  try { eyesight?.dispose?.() } catch {}
+  try { lens?.dispose?.() } catch {}
+  try { (world?.dispose || coming?.dispose)?.() } catch {}
+  try { hero?.dispose?.() } catch {}
+  try { audio?.dispose?.() } catch {}
+  try { spines.value?.dispose?.(); spines.value = null } catch {}
+  try { disposeScene(scene) } catch {}
+  releaseRenderer(lens?.renderer)
 }
+const lifecycle = createLifecycle({
+  onFrame(ms) {
+    if (!awake || window.__manual || faults > 30) return
+    try { tick(Math.min(.05, ms / 1000)); faults = 0; if (ms < 200) lens.adapt(ms) } catch (e) { console.error(e); if (++faults > 30) stuck('Something went wrong in the kitchen.') }
+  },
+  async onRestore(active) {
+    await world?.send?.()
+    if (!active()) return
+    lens?.forget?.(); eyesight?.forget?.(); room?.picture?.()
+  },
+  onRestoreError(e) {
+    console.error(e); stuck('The graphics card stopped.')
+  },
+  onDispose: disposeAll
+})
+lifecycle.attach({win: window, doc: document})
 function stuck(why) { awake = false; menu('over', 'Lights', 'out', why, 'Load again'); $('#go').classList.add('ready'); $('#play').disabled = false; $('#play').onclick = () => location.reload() }
 
 // ---------------------------------------------------------------- start
 async function start() {
   const canvas = $('#world'), jobs = {bytes: 0, hero: 0, pictures: 0, shaders: 0}, told = {value: 0}, tell = () => { const k = Math.round((jobs.bytes * .55 + jobs.hero * .05 + jobs.pictures * .25 + jobs.shaders * .15) * 100); if (k > told.value) { told.value = k; $('#percent').textContent = k + '%'; $('#thread').style.transform = `scaleX(${k / 100})`; $('#wait').setAttribute('aria-valuenow', k) } }
-  const frame = () => new Promise(r => requestAnimationFrame(r)); level = await loadLevel(); fires = createFires(scene, level)
+  const frame = () => new Promise(r => requestAnimationFrame(r)); level = await loadLevel(); if (lifecycle.disposed) return; fires = createFires(scene, level)
   lens = createLens(canvas, scene, camera, moon, fires.match, fires.taper); const {renderer} = lens, total = files(LOOK).reduce((s, f) => s + __SIZES__[f], 0)
-  addEventListener('resize', turned); canvas.addEventListener('webglcontextlost', () => { lost = true }); canvas.addEventListener('webglcontextrestored', async () => { try { await world.send?.(); lost = false; lens.forget(); eyesight?.forget(); room?.picture() } catch (e) { console.error(e); stuck('The graphics card stopped.') } })
+  addEventListener('resize', turned); lifecycle.attach({canvas})
   sky.rise(tmp.set(...level.moon).normalize(), level.moonEnergy, LOOK); scene.add(...sky.lights)
-  const coming = loadWorld(level, renderer, n => { jobs.bytes = Math.min(1, n / total); tell() }, () => {}), kit = loadHero(); kit.then(() => { jobs.hero = 1; tell() }, () => {})
-  const print = printSpines(PHONE ? 2048 : 4096); world = await coming.shape; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
-  hero = createHero(scene, world.bvh, await kit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); hero.others = hunter.bulk; await frame()
+  coming = loadWorld(level, renderer, n => { jobs.bytes = Math.min(1, n / total); tell() }, () => {}); const kit = loadHero(); kit.then(() => { jobs.hero = 1; tell() }, () => {})
+  const print = printSpines(PHONE ? 2048 : 4096); print.then(t => { if (lifecycle.disposed) t?.dispose?.() }).catch(() => {})
+  world = await coming.shape; if (lifecycle.disposed) return; const looks = coming.looks.then(async l => { Object.assign(world, l); await l.send(undefined, n => { jobs.pictures = n; tell() }) }); looks.catch(() => {})
+  const loadedKit = await kit; if (lifecycle.disposed) return; hero = createHero(scene, world.bvh, loadedKit); hunter = createHunter(scene, world.bvh, Number(query.get('fur')) || LOOK.fur, events); hero.others = hunter.bulk; await frame(); if (lifecycle.disposed) return
   flame = createFlame(scene, .0092, .0054); sparks = createSparks(scene); puffs = createPuffs(scene); dust = createDust(scene); glints = createGlints(scene, level); cam = createCamera(camera, world.bvh); ending = createEnding(camera, world.bvh, cam, fires.teas.map(t => t.at)); eyesight = createMirror(renderer, scene, hunter.spider, moon)
   spare = MATCHES.map(([x, z, a], i) => { const m = createMatch(scene), at = new V(x, .0009, z); m.burn(1, false); m.mesh.castShadow = true; m.at = at.clone(); let gone = 0; return Object.assign(m, {taken: false, update(dt) { gone = damp(gone, m.taken ? 1 : 0, 14, dt); m.mesh.visible = gone < .98; m.mesh.position.copy(at); m.mesh.position.y += gone * .02; m.mesh.scale.setScalar(1 - gone); m.mesh.rotation.set(Math.PI / 2, 0, a) }}) })
-  scene.add(world.scene); litter = createLitter(scene, world.bvh); const far = createFar(scene); spines.value = await print; await looks; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); welcome()
+  scene.add(world.scene); litter = createLitter(scene, world.bvh); const far = createFar(scene); spines.value = await print; if (lifecycle.disposed) { spines.value?.dispose?.(); spines.value = null; return }
+  await looks; if (lifecycle.disposed) return; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); if (lifecycle.disposed) return; welcome()
   const still = new Set([world.scene, far, ...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]); room = createRoom(renderer, scene, moon, undefined, still); scene.environmentIntensity = 1; eyesight.forget()
   if (query.has('film')) film = createFilm({T, game, hero, hunter, fires, flame, cam, camera, sparks, puffs, audio, sweep, set, strike, screen, lens})
   else game.burning = 1; flame.set(1); jobs.shaders = 1; tell(); $('#play').disabled = false; $('#go').classList.add('ready'); awake = true
-  if (FREE) Object.assign(window, {T, HAZE, MOOD, field, scene, camera, game, hero, hunter, fires, flame, cam, ending, lens, world, sky, moon, close, film, tick, draw, begin, set, welcome, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, clockAt: v => { clock = v }, ready: true})
-  const rest = ms => new Promise(r => setTimeout(r, ms)); rest(1200).then(() => world.sharpen(async () => { await rest(FREE ? 0 : 60); await frame() })).then(() => { window.sharp = true }).catch(e => console.info('It stays a little softer:', e.message))
+  if (FREE) Object.assign(window, {T, HAZE, MOOD, field, scene, camera, game, hero, hunter, fires, flame, cam, ending, lens, world, sky, moon, close, film, tick, draw, begin, set, welcome, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, lifecycle, clockAt: v => { clock = v }, ready: true})
+  const rest = ms => new Promise(r => { sharpenTimer = setTimeout(r, ms) }); rest(1200).then(() => { if (!lifecycle.disposed) return world.sharpen(async () => { if (lifecycle.disposed) return; await rest(FREE ? 0 : 60); if (!lifecycle.disposed) await frame() }) }).then(() => { if (!lifecycle.disposed) window.sharp = true }).catch(e => console.info('It stays a little softer:', e.message))
 }
-requestAnimationFrame(t => { last = t; loop(t) })
-start().catch(e => { console.error(e); stuck('The kitchen did not arrive. This game needs WebGL 2 and a working connection.') })
+lifecycle.start()
+start().catch(e => { if (lifecycle.disposed) return; console.error(e); stuck('The kitchen did not arrive. This game needs WebGL 2 and a working connection.') })

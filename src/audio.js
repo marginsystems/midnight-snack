@@ -12,7 +12,7 @@ export function createAudio() {
     bed = {hum: steady(98, .012, 'sine'), low: steady(49.3, .03, 'sine'), night: wind(420, .012, .6), fire: wind(1500, 0, .7), dread: steady(55, 0, 'sawtooth', 190), dread2: steady(58.3, 0, 'sawtooth', 210)}
     if (!offline) document.addEventListener('visibilitychange', rest)
   }
-  const rest = () => { if (on && !document.hidden) ctx.resume(); else ctx.suspend() }
+  const rest = () => { if (!ctx) return; if (on && !document.hidden) ctx.resume(); else ctx.suspend() }
   function steady(f, v, type, cut = 900) { const o = ctx.createOscillator(), l = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = type; o.frequency.value = f; l.type = 'lowpass'; l.frequency.value = cut; g.gain.value = v; o.connect(l).connect(g).connect(master); g.connect(verb); o.start(); return g }
   function wind(f, v, q) { const s = ctx.createBufferSource(), l = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; s.loop = true; l.type = 'bandpass'; l.frequency.value = f; l.Q.value = q; g.gain.value = v; s.connect(l).connect(g).connect(master); s.start(); return g }
   function env(g, a, peak, d, t) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d) }
@@ -57,6 +57,12 @@ export function createAudio() {
       fear += (threat - fear) * Math.min(1, dt * 2.4); go(bed.fire, quiet ? 0 : fire * .02 + (Math.random() < dt * 9 * fire ? .09 : 0), .02); go(bed.dread, quiet ? 0 : fear * .075); go(bed.dread2, quiet ? 0 : fear * .06)
       heart -= dt; if (fear > .16 && heart <= 0 && !quiet) { heart = 1.02 - .56 * fear; tone({f: 58, f1: 40, d: .15, v: .3 * fear}); tone({f: 52, f1: 36, d: .13, v: .2 * fear, t: now() + .15}) }
       tick -= dt; if (tick <= 0) { tick = 1; hiss({f0: chime++ % 2 ? 2500 : 3100, d: .018, v: .024, q: 7}) } // the clock on the books
+    },
+    dispose() {
+      clearTimeout(fade); on = false
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', rest)
+      if (ctx) { try { ctx.close?.()?.catch?.(() => {}) } catch {} ctx = null }
+      master = verb = noise = bed = null
     }
   }
 }

@@ -14,3 +14,4 @@ export function drift() {
   block = Object.assign(new Data3DTexture(data, N, N, N), {format: RedFormat, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping, wrapR: RepeatWrapping, unpackAlignment: 1})
   block.needsUpdate = true; return block
 }
+export function disposeDrift() { block?.dispose(); block = null }

@@ -59,10 +59,12 @@ export function createSteady(pass, frame, common, camera, coc, zfn) {
     gl_FragColor=vec4(joined(mix(sum,h,k)),mix(own,clamp(old.a,low,high),k));
   }`)
   const plain = new T.Matrix4(), clean = new T.Matrix4()
+  let disposed = false
   return {
     texture: () => now.texture,
     forget() { count = 0 },
     resize(w, h) { now.setSize(w, h); past.setSize(w, h); count = 0 },
+    dispose() { if (disposed) return; disposed = true; now.dispose(); past.dispose(); material.dispose() },
     nudge(w, h) {
       const [x, y] = HALTON[turn = (turn + 1) % 16]; clean.copy(camera.projectionMatrix); plain.multiplyMatrices(clean, camera.matrixWorldInverse)
       camera.projectionMatrix.elements[8] -= x * 2 / w; camera.projectionMatrix.elements[9] -= y * 2 / h; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); uniforms.nudge.value.set(x, y)

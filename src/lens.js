@@ -5,12 +5,10 @@ import {LOOK} from './phone.js'
 import * as T from 'three'
 import {createSteady, squeeze} from './steady.js'
 import {FIRE, WARM, fires, puddle, turn} from './light.js'
-import {drift} from './mist.js'
+import {disposeDrift, drift} from './mist.js'
 import {LAMPS} from './lamps.js'
 
 const full = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
-const passes = []
-const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMaterial({uniforms, vertexShader: full, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false})) - 1]
 const u = value => ({value})
 export const ACTORS = 6, SHADE = 8 // the layers of everything that moves, and of what is only there to throw a shadow
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
@@ -21,6 +19,8 @@ export const HAZE = new T.Vector4(.38, .36, .46, .34)
 export const MOOD = {air: u(new T.Vector3(.4, .87, 1.06)), gleam: u(6), damp: u(.5), halo: u(.1), rich: u(1.41), deep: u(.55), edge: u(.7), teal: u(1)}
 
 export function createLens(canvas, scene, camera, moon, match, taper) {
+  const passes = []
+  const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMaterial({uniforms, vertexShader: full, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false})) - 1]
   const renderer = new T.WebGLRenderer({canvas, powerPreference: 'high-performance', alpha: false, antialias: false})
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.toneMapping = T.NoToneMapping
   renderer.info.autoReset = false
@@ -208,8 +208,9 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), mEnd), post = new T.Scene(), flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   quad.frustumCulled = false; post.add(quad)
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(post, flat) }
-  let W = 0, H = 0, quality = 1
+  let W = 0, H = 0, quality = 1, disposed = false
   function resize() {
+    if (disposed) return
     const dpr = Math.min(devicePixelRatio || 1, LOOK.dpr) * quality, w = Math.max(2, Math.round(innerWidth * dpr)), h = Math.max(2, Math.round(innerHeight * dpr))
     if (w === W && h === H) return
     W = w; H = h; renderer.setSize(w, h, false); frame.setSize(w, h); steady.resize(w, h)
@@ -252,14 +253,16 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   // Asked for one by one while drawing, they hold everything up for many seconds on a first visit.
   // With `pause` they are handed over a few per frame, so what is already on screen keeps moving.
   async function warm(things, onPart = () => {}, pause = null) {
+    if (disposed) return
     const had = new Set(renderer.info.programs), into = (t, job) => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(t); job(); renderer.setRenderTarget(was) }
     if (pause) {
       const seen = new Set(), list = []; let start = performance.now(); things.traverse(o => { if (o.material && !seen.has(o.material)) { seen.add(o.material); list.push(o) } })
-      for (const o of list) { into(frame, () => renderer.compile(o, camera, scene)); if (performance.now() - start > 8) { await pause(); start = performance.now() } }
+      for (const o of list) { if (disposed) return; into(frame, () => renderer.compile(o, camera, scene)); if (performance.now() - start > 8) { await pause(); if (disposed) return; start = performance.now() } }
     }
+    if (disposed) return
     const kinds = new T.Group(), end = new T.Group(); for (const m of passes) (m === mEnd ? end : kinds).add(new T.Mesh(quad.geometry, m))
     into(frame, () => { renderer.compile(things, camera, scene); renderer.compile(kinds, flat) }); into(null, () => renderer.compile(end, flat))
-    for (;;) { const list = renderer.info.programs.filter(p => !had.has(p)), done = list.filter(p => p.isReady()).length; onPart(list.length ? done / list.length : 1); if (done === list.length) return; await new Promise(r => setTimeout(r, 30)) }
+    for (;;) { if (disposed) return; const list = renderer.info.programs.filter(p => !had.has(p)), done = list.filter(p => p.isReady()).length; onPart(list.length ? done / list.length : 1); if (done === list.length) return; await new Promise(r => setTimeout(r, 30)) }
   }
   // The first time something is drawn it costs far more than ever after. So each thing is drawn once
   // where nobody sees it, one per frame, before any of it is shown. `shadows` draws the shadow it throws on the way, too.
@@ -280,5 +283,18 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   // Hold the frame rate by moving resolution in small steps.
   const pace = createPace()
   function adapt(ms) { const q = pace(ms); if (q !== quality) { quality = q; resize() } }
-  return {renderer, render, resize, adapt, warm, rehearse, forget: steady.forget, size: () => [W, H], quality: () => quality}
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    removeEventListener('resize', resize)
+    frame.depthTexture?.dispose()
+    for (const t of [frame, fog, whole, pre, rough, bokeh, ...mips, ...ups]) t.dispose()
+    steady.dispose()
+    quad.geometry.dispose()
+    for (const m of passes) m.dispose()
+    passes.length = 0
+    mFog.uniforms.drift.value = null
+    disposeDrift()
+  }
+  return {renderer, render, resize, adapt, warm, rehearse, dispose, forget: steady.forget, size: () => [W, H], quality: () => quality}
 }

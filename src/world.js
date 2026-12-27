@@ -8,7 +8,7 @@ import {FINE, LIGHTS, LOOK, PARTS, files, more} from './phone.js'
 import {taller, where} from './ktx.js'
 import {createSky} from './sky.js'
 import {createPictures, later, owner, packed, plain} from './pictures.js'
-import {arrives, baked, fines, fires, lit, setProbes} from './light.js'
+import {arrives, baked, field, fines, fires, lit, setProbes} from './light.js'
 
 const at = name => new URL(name, document.baseURI).href
 
@@ -29,9 +29,27 @@ export function loadWorld(level, renderer, onProgress, onWait) {
   const [first, ...others] = files(LOOK); let near; const nearly = new Promise(r => { near = r }), limit = .85 * __SIZES__[first]
   const load = n => (PARTS.test(n) ? getPieces : get)(at('data/' + n), {whole: __SIZES__[n], onBytes: b => { onProgress(bytes += b); if (bytes > limit) near() }, onWait: w => { late[w ? 'add' : 'delete'](n); onWait(late.size > 0) }})
   const glb = load(first), rest = others.map(n => nearly.then(() => load(n))), shape = glb.then(file => build(level, renderer, atlases, file)); glb.then(near, near)
+  let disposed = false, ktxDisposed = false, skyHandle = null, shapeHandle = null
+  const disposeKtx = () => { if (!ktxDisposed) { ktxDisposed = true; try { ktx.dispose() } catch {} } }
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    disposeKtx()
+    try { MeshoptDecoder.useWorkers?.(0) } catch {}
+    for (const t of [...atlases, ...sharp]) t.dispose()
+    skyHandle?.dispose?.()
+    if (shapeHandle) {
+      for (const t of shapeHandle.pictures.keys()) t.dispose()
+      shapeHandle.bvh?.geometry?.dispose?.()
+    }
+    field.probeA.value?.dispose?.()
+    field.probeB.value?.dispose?.()
+  }
   const sky = rest.at(-2).then(b => createSky(renderer, new Blob([b], {type: 'image/webp'})))
-  const looks = Promise.all([shape, sky, ...rest]).then(parts => dress(level, renderer, [...atlases, ...sharp], ktx, ...parts)); looks.catch(() => ktx.dispose())
-  for (const p of [shape, sky]) p.catch(() => {}); return {shape, sky, looks}
+  sky.then(s => { skyHandle = s; if (disposed) s.dispose?.() }).catch(() => {})
+  shape.then(s => { shapeHandle = s; if (disposed) { for (const t of s.pictures.keys()) t.dispose(); s.bvh?.geometry?.dispose?.() } }).catch(() => {})
+  const looks = Promise.all([shape, sky, ...rest]).then(parts => dress(level, renderer, [...atlases, ...sharp], ktx, {dispose, isDisposed: () => disposed}, ...parts)); looks.catch(disposeKtx)
+  return {shape, sky, looks, dispose}
 }
 
 const WALLS = [.13, .235, .25] // painted dark, so that whatever glows in front of them does
@@ -92,7 +110,8 @@ async function build(level, renderer, [atlas], glb) {
   return {level, bvh, scene: kitchen, pictures, bulbs}
 }
 
-async function dress(level, renderer, atlases, ktx, {scene: kitchen, pictures}, sky, ...parts) {
+async function dress(level, renderer, atlases, ktx, {dispose, isDisposed}, {scene: kitchen, pictures}, sky, ...parts) {
+  if (isDisposed()) return {sky, dispose, async send() {}, async sharpen() {}, show() {}}
   const last = parts.splice(-atlases.length - 2), lights = last.slice(0, atlases.length).map(b => new Blob([b], {type: 'image/webp'})); setProbes(last.at(-1), level.probes)
   // What there is of each picture: the small one, and the larger sizes that have arrived since.
   const steps = [], add = file => { const blob = new Blob([file]), places = where(file); steps.push(n => blob.slice(...places[n]).arrayBuffer()); return places.map(([from, to]) => to - from) }
@@ -100,17 +119,19 @@ async function dress(level, renderer, atlases, ktx, {scene: kitchen, pictures}, 
   const decode = async buffer => new Promise((done, fail) => ktx.parse(buffer, done, fail))
   const list = [...pictures].map(([t, n]) => Object.assign(packed(t, file(n), decode), {number: n})), send = createPictures([...atlases.map((t, i) => plain(t, lights[i])), ...list], t => renderer.initTexture(t))
   // The decoder starts new workers when it is needed again.
-  const all = async (...how) => { let over = true; try { over = await send(...how) } finally { if (over) ktx.workerPool.dispose() } return over }
-  return {sky,
+  const all = async (...how) => { if (isDisposed()) return false; let over = true; try { over = await send(...how) } finally { if (over || isDisposed()) ktx.workerPool.dispose() } return over && !isDisposed() }
+  return {sky, dispose,
     // Sends every picture to the graphics card, the first time and after a reset.
-    async send(pause, tell) { if (await all(pause, tell)) await sky.fill() },
+    async send(pause, tell) { if (!isDisposed() && await all(pause, tell)) await sky.fill() },
     // Then the larger sizes come, while the game already runs. If they do not, it stays as it is.
     async sharpen(pause) {
       for (const f of more(LOOK)) {
+        if (isDisposed()) return
         const size = add(await getPieces(at('data/' + f), {whole: __SIZES__[f]})), larger = list.filter(p => size[p.number]).sort((a, b) => size[b.number] - size[a.number])
+        if (isDisposed()) return
         for (const p of larger) p.file = file(p.number)
         await all(pause, undefined, larger)
       }
     },
-    show(scene) { scene.background = sky.texture; scene.userData.sky = scene.backgroundIntensity = 1.5 * .55; scene.backgroundRotation.y = Math.PI + level.skyYaw; scene.add(kitchen) }}
+    show(scene) { if (isDisposed()) return; scene.background = sky.texture; scene.userData.sky = scene.backgroundIntensity = 1.5 * .55; scene.backgroundRotation.y = Math.PI + level.skyYaw; scene.add(kitchen) }}
 }
