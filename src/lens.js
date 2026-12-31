@@ -264,21 +264,23 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     into(frame, () => { renderer.compile(things, camera, scene); renderer.compile(kinds, flat) }); into(null, () => renderer.compile(end, flat))
     for (;;) { if (disposed) return; const list = renderer.info.programs.filter(p => !had.has(p)), done = list.filter(p => p.isReady()).length; onPart(list.length ? done / list.length : 1); if (done === list.length) return; await new Promise(r => setTimeout(r, 30)) }
   }
-  // The first time something is drawn it costs far more than ever after. So each thing is drawn once
-  // where nobody sees it, one per frame, before any of it is shown. `shadows` draws the shadow it throws on the way, too.
+  // The first time something is drawn it costs far more than ever after, on a phone a third of a second. So each kind of
+  // thing is drawn once where nobody sees it, one after the other, before any of it is shown, and the bar can move on.
+  // `shadows` draws the shadow it throws on the way, too.
   async function rehearse(things, lights, sky, pause, {tell = () => {}, shadows = false} = {}) {
-    const eye = camera.clone(), all = lights, spot = new T.WebGLRenderTarget(4, 4, {type: T.HalfFloatType, samples: frame.samples}), plain = new T.WebGLRenderTarget(4, 4, {type: T.HalfFloatType})
+    const eye = camera.clone(), all = lights, spot = new T.WebGLRenderTarget(4, 4, {type: T.HalfFloatType, samples: frame.samples, depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType)})
     const bare = scene.background, auto = renderer.shadowMap.autoUpdate, target = renderer.getRenderTarget()
     eye.layers.set(5); for (const l of all) l.layers.enable(5)
-    let start = performance.now()
+    let start = performance.now(), done = 0
     try {
-      for (const o of things) for (const t of [spot, plain]) {
+      for (const o of things) {
+        if (disposed) return
         const culled = o.frustumCulled, count = o.count, up = []; for (let p = o; p && p !== scene; p = p.parent) if (!p.visible) { p.visible = true; up.push(p) }
-        o.frustumCulled = false; if (count === 0) o.count = 1; o.layers.enable(5); renderer.shadowMap.autoUpdate = shadows; scene.background = sky
-        try { renderer.setRenderTarget(t); renderer.render(scene, eye) } finally { renderer.setRenderTarget(target); renderer.shadowMap.autoUpdate = auto; scene.background = bare; for (const p of up) p.visible = false; o.frustumCulled = culled; if (count === 0) o.count = 0; o.layers.disable(5) }
-        if (t === plain) tell(); if (performance.now() - start > 8) { await pause(); start = performance.now() }
+        o.frustumCulled = false; if (count === 0) o.count = 1; o.layers.enable(5); renderer.shadowMap.autoUpdate = shadows && o.castShadow; scene.background = sky
+        try { renderer.setRenderTarget(spot); renderer.render(scene, eye) } finally { renderer.setRenderTarget(target); renderer.shadowMap.autoUpdate = auto; scene.background = bare; for (const p of up) p.visible = false; o.frustumCulled = culled; if (count === 0) o.count = 0; o.layers.disable(5) }
+        tell(++done / things.length); if (performance.now() - start > 8) { await pause(); start = performance.now() }
       }
-    } finally { for (const l of all) l.layers.disable(5); spot.dispose(); plain.dispose() }
+    } finally { for (const l of all) l.layers.disable(5); spot.depthTexture.dispose(); spot.dispose() }
   }
   // Hold the frame rate by moving resolution in small steps.
   const pace = createPace()

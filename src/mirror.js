@@ -3,6 +3,7 @@
 // legs and feelers move faster than that, so the eye shader traces them itself, every frame.
 import * as T from 'three'
 import {GLOW, field, litUp} from './light.js'
+import {createSides} from './cube.js'
 
 const LIMBS = 18
 export const mirror = {scenery: {value: null}, limbA: {value: Array.from({length: LIMBS}, () => new T.Vector4(0, -9, 0, 0))}, limbB: {value: Array.from({length: LIMBS}, () => new T.Vector4(0, -9, 0, 0))}, gaze: {value: new T.Vector2()}, glint: field.glint}
@@ -38,15 +39,15 @@ vec3 reflected(vec3 at, vec3 dir, float blur, vec3 sunDir, vec3 sunColor) {
 
 export function createMirror(renderer, scene, spider, sun) {
   const cube = new T.WebGLCubeRenderTarget(256, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter})
-  const eye = new T.CubeCamera(.0014, 8, cube), last = new T.Vector3(9, 9, 9), now = new T.Vector3(), a = new T.Vector3()
+  const eye = new T.CubeCamera(.0014, 8, cube), last = new T.Vector3(9, 9, 9), now = new T.Vector3(), a = new T.Vector3(), sides = createSides(256)
   eye.layers.enable(GLOW); scene.add(eye); mirror.scenery.value = cube.texture; cube.texture.isRenderTargetTexture = true
   let face = 6, disposed = false
   const film = k => litUp(scene, () => shoot(k))
   function shoot(k) {
     // Sky and sunlit plaster are far brighter than the room. A wet eye reflects only three percent, so
     // there the difference shows: both are turned up while the picture is taken.
-    const target = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate; spider.root.visible = false; renderer.shadowMap.autoUpdate = false; scene.backgroundIntensity *= 3; sun.intensity *= 3
-    cube.texture.generateMipmaps = k === 5; renderer.setRenderTarget(cube, k); renderer.clear(); renderer.render(scene, eye.children[k]); renderer.setRenderTarget(target)
+    const auto = renderer.shadowMap.autoUpdate; spider.root.visible = false; renderer.shadowMap.autoUpdate = false; scene.backgroundIntensity *= 3; sun.intensity *= 3
+    sides.draw(renderer, scene, eye, cube, k)
     spider.root.visible = true; renderer.shadowMap.autoUpdate = auto; scene.backgroundIntensity /= 3; sun.intensity /= 3
   }
   function place() { eye.position.copy(now); eye.updateMatrixWorld(true); last.copy(now); face = 0 }
@@ -58,7 +59,7 @@ export function createMirror(renderer, scene, spider, sun) {
       disposed = true
       scene.remove(eye)
       if (mirror.scenery.value === cube.texture) mirror.scenery.value = null
-      cube.dispose()
+      cube.dispose(); sides.dispose()
     },
     // watched: someone can see the eyes well enough for it to matter.
     update(watched) {

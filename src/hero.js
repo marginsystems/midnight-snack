@@ -33,16 +33,19 @@ export async function loadHero() {
 
 // One cloth texture for the whole outfit, dyed piece by piece.
 const DYE = {Body: [...REMIX.player.shirtColor, 1], Pauldron: [.4, .028, .02, 1], Arms: [.33, .25, .17, .7], Legs: [.075, .078, .1, .9], Feet: [.2, .11, .055, .75], Bracers: [.24, .13, .06, .75], Belt_1: [.2, .1, .045, .8], Belt_2: [.2, .1, .045, .8]}
-function dyed(material, [r, g, b, amount]) {
+function dyed(material, colour) {
+  const dye = {value: new T.Vector4(...colour)}
   const m = lit(material.clone(), {bounceScale: 1.25, spill: .55, edge: 2.4}), before = m.onBeforeCompile
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer)
+    // The dye is handed over, not written into the shader: so all eight pieces share one.
+    shader.uniforms.dye = dye; shader.fragmentShader = 'uniform vec4 dye;\n' + shader.fragmentShader
     // The weave: at this size a thread is as thick as a finger.
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { float grey = dot(diffuseColor.rgb, vec3(.3, .59, .11)); vec2 w = vMapUv * 420.; float weave = .5 + .5 * sin(w.x) * sin(w.y), far = 1. - smoothstep(.3, 1.4, length(fwidth(w)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${[r, g, b].join()}) * (.35 + 2.6 * grey), ${amount.toFixed(2)}) * mix(1., .74 + .5 * weave, far * .8); }`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, dye.rgb * (.35 + 2.6 * grey), dye.a) * mix(1., .74 + .5 * weave, far * .8); }`)
   }
-  m.customProgramCacheKey = () => 'dyed' + [r, g, b]; m.metalness = 0; return m
+  m.customProgramCacheKey = () => 'dyed'; m.metalness = 0; return m
 }
 
 // Under the nightcap there is hair, or the forehead would go on up to the crown. Drawn on the head, in locks, down to the ears and the nape.

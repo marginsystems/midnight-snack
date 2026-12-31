@@ -4,12 +4,25 @@
 import * as T from 'three'
 import {GLOW, litUp} from './light.js'
 import {LOOK} from './phone.js'
+import {createSides} from './cube.js'
+
+const cube = () => new T.WebGLCubeRenderTarget(LOOK.film, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter})
 
 // Seen from the middle of the table, for every reflection.
 function film(renderer, scene) {
-  const probe = new T.WebGLCubeRenderTarget(LOOK.film, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter}), eye = new T.CubeCamera(.01, 12, probe), pm = new T.PMREMGenerator(renderer)
-  eye.position.set(.08, .16, -.02); eye.layers.enable(GLOW); scene.add(eye); eye.update(renderer, scene); scene.remove(eye)
+  const probe = cube(), eye = new T.CubeCamera(.01, 12, probe), pm = new T.PMREMGenerator(renderer), sides = createSides(LOOK.film)
+  eye.position.set(.08, .16, -.02); eye.layers.enable(GLOW); scene.add(eye); eye.updateMatrixWorld(true)
+  if (eye.coordinateSystem !== renderer.coordinateSystem) { eye.coordinateSystem = renderer.coordinateSystem; eye.updateCoordinateSystem() }
+  for (let side = 0; side < 6; side++) sides.draw(renderer, scene, eye, probe, side)
+  scene.remove(eye); sides.dispose()
   const shot = pm.fromCubemap(probe.texture); probe.dispose(); pm.dispose(); return shot
+}
+// A dark room in the same size, before the real one can be filmed. Shaders are built for a room that is reflected, in just
+// this size: got ready without one, every large shader of the kitchen would be built a second time, all in one go.
+export function darkRoom(renderer) {
+  const probe = cube(), pm = new T.PMREMGenerator(renderer), target = renderer.getRenderTarget()
+  for (let side = 0; side < 6; side++) { probe.texture.generateMipmaps = side === 5; renderer.setRenderTarget(probe, side); renderer.clear() }
+  renderer.setRenderTarget(target); const shot = pm.fromCubemap(probe.texture); probe.dispose(); pm.dispose(); return shot
 }
 
 // `fixed` is what never moves: the room and its lights.

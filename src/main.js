@@ -11,7 +11,7 @@ import {createAudio} from './audio.js'
 import {createInput} from './input.js'
 import {createGlints} from './glints.js'
 import {createSun} from './sun.js'
-import {createRoom} from './room.js'
+import {createRoom, darkRoom} from './room.js'
 import {createMirror, mirror} from './mirror.js'
 import {createDust} from './effects.js'
 import {createLitter} from './crumbs.js'
@@ -194,8 +194,14 @@ lifecycle.attach({win: window, doc: document})
 function stuck(why) { awake = false; menu('over', 'Lights', 'out', why, 'Load again'); $('#go').classList.add('ready'); $('#play').disabled = false; $('#play').onclick = () => location.reload() }
 
 // ---------------------------------------------------------------- start
+// One thing of every material and make: those are what a graphics card has to get ready.
+function kinds(root) {
+  const had = new Set(), list = []
+  root.traverse(o => { if (!o.material) return; const make = [o.type, o.isInstancedMesh && !!o.instanceColor, o.receiveShadow, ...[o.material].flat().map(m => m.uuid), ...Object.keys(o.geometry.attributes)].join(); if (!had.has(make)) { had.add(make); list.push(o) } })
+  return list
+}
 async function start() {
-  const canvas = $('#world'), jobs = {bytes: 0, hero: 0, pictures: 0, shaders: 0}, told = {value: 0}, tell = () => { const k = Math.round((jobs.bytes * .55 + jobs.hero * .05 + jobs.pictures * .25 + jobs.shaders * .15) * 100); if (k > told.value) { told.value = k; $('#percent').textContent = k + '%'; $('#thread').style.transform = `scaleX(${k / 100})`; $('#wait').setAttribute('aria-valuenow', k) } }
+  const canvas = $('#world'), jobs = {bytes: 0, hero: 0, pictures: 0, shaders: 0, ready: 0}, told = {value: 0}, tell = () => { const k = Math.round((jobs.bytes * .4 + jobs.hero * .05 + jobs.pictures * .15 + jobs.shaders * .1 + jobs.ready * .3) * 100); if (k > told.value) { told.value = k; $('#percent').textContent = k + '%'; $('#thread').style.transform = `scaleX(${k / 100})`; $('#wait').setAttribute('aria-valuenow', k) } }
   const frame = () => new Promise(r => requestAnimationFrame(r)); level = await loadLevel(); if (lifecycle.disposed) return; fires = createFires(scene, level)
   lens = createLens(canvas, scene, camera, moon, fires.match, fires.taper); const {renderer} = lens, total = files(LOOK).reduce((s, f) => s + __SIZES__[f], 0)
   addEventListener('resize', turned); lifecycle.attach({canvas})
@@ -207,8 +213,11 @@ async function start() {
   flame = createFlame(scene, .0092, .0054); sparks = createSparks(scene); puffs = createPuffs(scene); dust = createDust(scene); glints = createGlints(scene, level); cam = createCamera(camera, world.bvh); ending = createEnding(camera, world.bvh, cam, fires.teas.map(t => t.at)); eyesight = createMirror(renderer, scene, hunter.spider, moon)
   spare = MATCHES.map(([x, z, a], i) => { const m = createMatch(scene), at = new V(x, .0009, z); m.burn(1, false); m.mesh.castShadow = true; m.at = at.clone(); let gone = 0; return Object.assign(m, {taken: false, update(dt) { gone = damp(gone, m.taken ? 1 : 0, 14, dt); m.mesh.visible = gone < .98; m.mesh.position.copy(at); m.mesh.position.y += gone * .02; m.mesh.scale.setScalar(1 - gone); m.mesh.rotation.set(Math.PI / 2, 0, a) }}) })
   scene.add(world.scene); litter = createLitter(scene, world.bvh); const far = createFar(scene); spines.value = await print; if (lifecycle.disposed) { spines.value?.dispose?.(); spines.value = null; return }
-  await looks; if (lifecycle.disposed) return; world.show(scene); await lens.warm(scene, n => { jobs.shaders = n; tell() }); if (lifecycle.disposed) return; welcome()
-  const still = new Set([world.scene, far, ...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]); room = createRoom(renderer, scene, moon, undefined, still); scene.environmentIntensity = 1; eyesight.forget()
+  await looks; if (lifecycle.disposed) return; world.show(scene)
+  const dark = darkRoom(renderer), lamps = [...sky.lights, fires.match, fires.taper, ...scene.children.filter(o => o.isPointLight)]; scene.environment = dark.texture
+  await lens.warm(scene, n => { jobs.shaders = n; tell() }); if (lifecycle.disposed) { dark.dispose(); return }
+  await lens.rehearse(kinds(scene), lamps, scene.background, frame, {shadows: true, tell: n => { jobs.ready = n; tell() }}); if (lifecycle.disposed) { dark.dispose(); return } welcome()
+  const still = new Set([world.scene, far, ...lamps]); room = createRoom(renderer, scene, moon, undefined, still); dark.dispose(); scene.environmentIntensity = 1; eyesight.forget()
   if (query.has('film')) film = createFilm({T, game, hero, hunter, fires, flame, cam, camera, sparks, puffs, audio, sweep, set, strike, screen, lens})
   else game.burning = 1; flame.set(1); jobs.shaders = 1; tell(); $('#play').disabled = false; $('#go').classList.add('ready'); awake = true
   if (FREE) Object.assign(window, {T, HAZE, MOOD, field, scene, camera, game, hero, hunter, fires, flame, cam, ending, lens, world, sky, moon, close, film, tick, draw, begin, set, welcome, strike, roll, keys: hands.keys, sweep, spare, sparks, puffs, audio, title, renderer, lifecycle, clockAt: v => { clock = v }, ready: true})
