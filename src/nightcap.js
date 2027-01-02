@@ -30,9 +30,20 @@ export function createHem(scene, edges, size) {
   const order = Array.from(strands, (_, k) => strands[root.getX(k)]), mesh = furMesh(wool), A = new V(), B = new V(), C = new V(), D = new V(), E = new V(), O = new V(), N = new V(), F = new Float32Array(edges.length * 21)
   // Nine thousand strands are laid for every picture, so what never changes is worked out once, and everything lies in plain rows of numbers.
   const own = new Float32Array(order.flatMap(({e, along, deep, side, x, y, z}) => { const out = .85 - deep, k = 1 / Math.hypot(1, out); return [edges.indexOf(e) * 21, along, deep, side * .003 * size, side * k, out * k, .35 + x, y * 1.3, side * .2 + z] }))
-  for (const o of [root, normalDir, lean]) o.setUsage(T.DynamicDrawUsage); mesh.layers.enable(ACTORS); mesh.userData.kept = KEPT; scene.add(mesh)
+  for (const o of [root, normalDir, lean]) o.setUsage(T.DynamicDrawUsage); mesh.layers.enable(ACTORS); mesh.userData.kept = KEPT
+  const mid_ = new V(); within(mesh, mid_, .7 * size); scene.add(mesh)
   return {mesh, update(at) {
-    edges.forEach((e, i) => { A.fromArray(at, e.a * 3); B.fromArray(at, e.b * 3); C.fromArray(at, e.c * 3); D.fromArray(at, e.d * 3); E.subVectors(B, A).normalize(); O.addVectors(A, B).sub(C).sub(D).normalize(); N.crossVectors(E, O).normalize(); [A, B, C, D, E, O, N].forEach((v, k) => v.toArray(F, i * 21 + k * 3)) })
+    let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9
+    edges.forEach((e, i) => {
+      A.fromArray(at, e.a * 3); B.fromArray(at, e.b * 3); C.fromArray(at, e.c * 3); D.fromArray(at, e.d * 3)
+      if (A.x < minX) minX = A.x; if (A.y < minY) minY = A.y; if (A.z < minZ) minZ = A.z
+      if (A.x > maxX) maxX = A.x; if (A.y > maxY) maxY = A.y; if (A.z > maxZ) maxZ = A.z
+      if (B.x < minX) minX = B.x; if (B.y < minY) minY = B.y; if (B.z < minZ) minZ = B.z
+      if (B.x > maxX) maxX = B.x; if (B.y > maxY) maxY = B.y; if (B.z > maxZ) maxZ = B.z
+      E.subVectors(B, A).normalize(); O.addVectors(A, B).sub(C).sub(D).normalize(); N.crossVectors(E, O).normalize(); [A, B, C, D, E, O, N].forEach((v, k) => v.toArray(F, i * 21 + k * 3))
+    })
+    mid_.set((minX + maxX) * .5, (minY + maxY) * .5, (minZ + maxZ) * .5)
+    mesh.boundingSphere.radius = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * .5 + .045 * size
     const r = root.array, n = normalDir.array, l = lean.array
     for (let q = 0, k = 0; q < r.length; q += 3, k += 9) for (let i = 0, f = own[k], u = own[k + 1], deep = own[k + 2]; i < 3; i++, f++) {
       const on = F[f] + (F[f + 3] - F[f]) * u, further = F[f + 6] + (F[f + 9] - F[f + 6]) * u, E = F[f + 12], O = F[f + 15], N = F[f + 18]

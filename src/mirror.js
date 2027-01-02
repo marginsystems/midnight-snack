@@ -38,7 +38,7 @@ vec3 reflected(vec3 at, vec3 dir, float blur, vec3 sunDir, vec3 sunColor) {
 }`
 
 export function createMirror(renderer, scene, spider, sun) {
-  const cube = new T.WebGLCubeRenderTarget(256, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter})
+  const cube = new T.WebGLCubeRenderTarget(256, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, depthBuffer: false})
   const eye = new T.CubeCamera(.0014, 8, cube), last = new T.Vector3(9, 9, 9), now = new T.Vector3(), a = new T.Vector3(), sides = createSides(256)
   eye.layers.enable(GLOW); scene.add(eye); mirror.scenery.value = cube.texture; cube.texture.isRenderTargetTexture = true
   let face = 6, disposed = false

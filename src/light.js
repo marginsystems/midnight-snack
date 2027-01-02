@@ -204,8 +204,10 @@ export function setProbes(buffer, grid) {
 // The light in the air as it is now. Packed as one direction, its colour and what comes from everywhere.
 const mixed = [-1, -1, -1, -1, -1], six = new Float32Array(18), lum = new Float32Array(6), packs = {a: null, c: null}
 export function mixProbes(tea, fairy, tall) {
-  const now = [...tea, fairy, tall]; if (!raw || now.every((v, i) => Math.abs(v - mixed[i]) < .004)) return
-  now.forEach((v, i) => { mixed[i] = v }); packs.a ||= new Float32Array(cells * 4); packs.c ||= new Float32Array(cells * 4); if (packs.a.length !== cells * 4) { packs.a = new Float32Array(cells * 4); packs.c = new Float32Array(cells * 4) }
+  if (!raw) return
+  const t0 = tea[0], t1 = tea[1], t2 = tea[2]
+  if (Math.abs(t0 - mixed[0]) < .004 && Math.abs(t1 - mixed[1]) < .004 && Math.abs(t2 - mixed[2]) < .004 && Math.abs(fairy - mixed[3]) < .004 && Math.abs(tall - mixed[4]) < .004) return
+  mixed[0] = t0; mixed[1] = t1; mixed[2] = t2; mixed[3] = fairy; mixed[4] = tall; packs.a ||= new Float32Array(cells * 4); packs.c ||= new Float32Array(cells * 4); if (packs.a.length !== cells * 4) { packs.a = new Float32Array(cells * 4); packs.c = new Float32Array(cells * 4) }
   const {a, c} = packs; let range = 1e-6
   for (let p = 0; p < cells; p++) {
     for (let f = 0; f < 6; f++) {

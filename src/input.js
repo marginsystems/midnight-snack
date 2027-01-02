@@ -27,8 +27,17 @@ export function createInput({screen, coarse, free, on}) {
   for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if (drag?.id === e.pointerId) drag = null })
   // The thumb: pushed all the way out it runs.
   const pad = $('#stick'), nub = pad.firstElementChild
-  const steer = e => { const r = pad.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / 42, y = -(e.clientY - r.top - r.height / 2) / 42; run = Math.hypot(x, y) > 1.3; stick.set(x, y).clampLength(0, 1); nub.style.transform = `translate(${stick.x * 34}px,${-stick.y * 34}px)`; pad.classList.toggle('run', run) }
-  pad.addEventListener('pointerdown', e => { pad.setPointerCapture(e.pointerId); steer(e) }); pad.addEventListener('pointermove', e => { if (pad.hasPointerCapture(e.pointerId)) steer(e) }); pad.addEventListener('lostpointercapture', () => { stick.set(0, 0); run = false; nub.style.transform = ''; pad.classList.remove('run') })
+  let padRect = null
+  const clearRect = () => { padRect = null }
+  addEventListener('resize', clearRect); addEventListener('orientationchange', clearRect)
+  const steer = e => {
+    const r = padRect || (padRect = pad.getBoundingClientRect()), x = (e.clientX - r.left - r.width / 2) / 42, y = -(e.clientY - r.top - r.height / 2) / 42
+    const nextRun = Math.hypot(x, y) > 1.3; stick.set(x, y).clampLength(0, 1); nub.style.transform = `translate(${stick.x * 34}px,${-stick.y * 34}px)`
+    if (nextRun !== run) { run = nextRun; pad.classList.toggle('run', run) }
+  }
+  pad.addEventListener('pointerdown', e => { padRect = pad.getBoundingClientRect(); pad.setPointerCapture(e.pointerId); steer(e) })
+  pad.addEventListener('pointermove', e => { if (pad.hasPointerCapture(e.pointerId)) steer(e) })
+  pad.addEventListener('lostpointercapture', () => { padRect = null; stick.set(0, 0); run = false; nub.style.transform = ''; pad.classList.remove('run') })
   $('#roll').addEventListener('pointerdown', e => { e.preventDefault(); on.roll() })
   const down = (...c) => c.some(k => keys.has(k)) ? 1 : 0
   return {

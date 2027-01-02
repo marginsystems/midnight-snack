@@ -215,4 +215,7 @@ function joined(root) {
   return root
 }
 
-export function createFar(scene) { const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), cooker(), lamp(), pane(), shelf(), outside()); scene.add(joined(root)); return root }
+export function createFar(scene) {
+  const root = new T.Group(); root.name = 'far'; root.add(tree(), door(), wreath(), garland(), fridge(), cooker(), lamp(), pane(), shelf(), outside())
+  scene.add(joined(root)); root.updateMatrixWorld(true); root.traverse(o => { o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false }); return root
+}

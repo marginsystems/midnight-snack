@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createLifecycle, disposeScene, releaseRenderer} from '../src/lifecycle.js'
 import {createMirror, mirror} from '../src/mirror.js'
-import {createRoom} from '../src/room.js'
+import {createRoom, film} from '../src/room.js'
 import {createSky} from '../src/sky.js'
 import {createSteady} from '../src/steady.js'
 
@@ -304,6 +304,73 @@ test('disposeScene deduplicates shared geometries, materials, textures, uniforms
   assert.equal(scene.environment, null)
   for (const label of ['sharedGeo', 'sharedTex', 'uniformTex', 'envTex', 'sharedMat', 'shaderMat', 'shadowMap']) {
     assert.equal(counts.get(label), 1, `${label} should be disposed exactly once`)
+  }
+})
+
+test('disposeScene deduplicates and disposes shared skeletons while keeping the 4-key return shape', () => {
+  const scene = new T.Scene()
+  let skeletonDisposed = 0
+  const bone = new T.Bone()
+  const skeleton = new T.Skeleton([bone])
+  const origDispose = skeleton.dispose.bind(skeleton)
+  skeleton.dispose = () => { skeletonDisposed++; origDispose() }
+
+  const geo = new T.BoxGeometry()
+  const mat = new T.MeshStandardMaterial()
+  const a = new T.SkinnedMesh(geo, mat); a.bind(skeleton)
+  const b = new T.SkinnedMesh(geo, mat); b.bind(skeleton)
+  scene.add(a, b)
+
+  const summary = disposeScene(scene)
+  assert.deepEqual(Object.keys(summary).sort(), ['geometries', 'lights', 'materials', 'textures'])
+  assert.deepEqual(summary, {geometries: 1, materials: 1, textures: 0, lights: 0})
+  assert.equal(skeletonDisposed, 1)
+})
+
+test('room.film disables shadowMap.autoUpdate after face 0 and always restores prior value', () => {
+  const scene = new T.Scene()
+  const fakeShot = {texture: new T.Texture(), dispose() {}}
+  const origFromCubemap = T.PMREMGenerator.prototype.fromCubemap
+  const origPmDispose = T.PMREMGenerator.prototype.dispose
+  T.PMREMGenerator.prototype.fromCubemap = () => fakeShot
+  T.PMREMGenerator.prototype.dispose = () => {}
+  try {
+    const seenAuto = []
+    const renderer = {
+      coordinateSystem: T.WebGLCoordinateSystem,
+      shadowMap: {autoUpdate: true, needsUpdate: false},
+      compile() {},
+      getRenderTarget() { return null },
+      setRenderTarget() {}
+    }
+    const shot = film(renderer, scene, () => ({
+      draw(r, sc, eye, probe, side) {
+        seenAuto.push([side, r.shadowMap.autoUpdate, probe.depthBuffer])
+      },
+      dispose() {}
+    }))
+    assert.equal(shot, fakeShot)
+    assert.deepEqual(seenAuto, [
+      [0, true, false],
+      [1, false, false],
+      [2, false, false],
+      [3, false, false],
+      [4, false, false],
+      [5, false, false]
+    ])
+    assert.equal(renderer.shadowMap.autoUpdate, true, 'shadowMap.autoUpdate restored after film()')
+
+    let sidesDisposed = 0
+    assert.throws(() => film(renderer, scene, () => ({
+      draw(r, sc, eye, probe, side) { if (side === 2) throw new Error('face boom') },
+      dispose() { sidesDisposed++ }
+    })), /face boom/)
+    assert.equal(renderer.shadowMap.autoUpdate, true, 'shadowMap.autoUpdate restored in finally after error')
+    assert.equal(sidesDisposed, 1)
+    assert.equal(scene.children.length, 0, 'CubeCamera removed from scene in finally')
+  } finally {
+    T.PMREMGenerator.prototype.fromCubemap = origFromCubemap
+    T.PMREMGenerator.prototype.dispose = origPmDispose
   }
 })
 

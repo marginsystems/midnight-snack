@@ -11,6 +11,62 @@ import {LAMPS} from './lamps.js'
 const full = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
 const u = value => ({value})
 export const ACTORS = 6, SHADE = 8 // the layers of everything that moves, and of what is only there to throw a shadow
+
+function materialKey(m) {
+  if (!m) return ''
+  const defs = m.defines ? Object.keys(m.defines).sort().map(k => k + ':' + m.defines[k]).join(',') : ''
+  const custom = m.customProgramCacheKey?.() || ''
+  const shader = m.isShaderMaterial ? (m.vertexShader + '|' + m.fragmentShader) : (m.onBeforeCompile && m.onBeforeCompile !== T.Material.prototype.onBeforeCompile ? m.onBeforeCompile.toString() : '')
+  return [
+    m.type, custom, shader, defs,
+    +!!m.map, m.map?.channel ?? -1,
+    +!!m.normalMap, +!!m.roughnessMap, +!!m.metalnessMap, +!!m.aoMap,
+    +!!m.lightMap, m.lightMap?.channel ?? -1,
+    +!!m.emissiveMap, +!!m.bumpMap, +!!m.alphaMap, +!!m.envMap,
+    +!!m.vertexColors, +!!m.transparent, m.blending, m.blendSrc, m.blendDst,
+    m.side, +!!m.depthTest, +!!m.depthWrite, +!!m.alphaToCoverage,
+    +!!m.flatShading, +!!m.fog, +!!m.toneMapped, +((m.iridescence || 0) > 0),
+    +(m.alphaTest > 0)
+  ].join('|')
+}
+
+export function pipelineKey(o) {
+  const mats = Array.isArray(o.material) ? o.material : [o.material]
+  const attrs = o.geometry?.attributes ? Object.keys(o.geometry.attributes).sort().join(',') : ''
+  return [
+    o.type,
+    +(!!o.isInstancedMesh && !!o.instanceColor),
+    +!!o.geometry?.isInstancedBufferGeometry,
+    +!!o.receiveShadow,
+    attrs,
+    ...mats.map(materialKey)
+  ].join(';')
+}
+
+export function shadowKey(o) {
+  const mats = Array.isArray(o.material) ? o.material : [o.material]
+  return [
+    o.type,
+    +!!o.geometry?.isInstancedBufferGeometry,
+    o.customDepthMaterial?.uuid || '',
+    o.customDistanceMaterial?.uuid || '',
+    ...mats.map(m => m ? `${m.side}|${m.shadowSide ?? ''}|${+(m.alphaTest > 0)}|${+!!m.alphaMap}|${+!!m.displacementMap}` : '')
+  ].join(';')
+}
+
+export function uniquePipelines(root) {
+  const had = new Set(), hadShadow = new Set(), list = []
+  root.traverse(o => {
+    if (!o.material || !o.geometry) return
+    const pk = pipelineKey(o), sk = o.castShadow ? shadowKey(o) : null
+    if (!had.has(pk) || (sk && !hadShadow.has(sk))) {
+      had.add(pk)
+      if (sk) hadShadow.add(sk)
+      list.push(o)
+    }
+  })
+  return list
+}
 // How brightly the mist lights up around the match, around a candle, in the moonlight, and by itself.
 export const HAZE = new T.Vector4(.38, .36, .46, .34)
 // The mood of the night. air: what the mist makes of moonlight. gleam: how bright a reflection in bare wood may get, and
@@ -21,12 +77,13 @@ export const MOOD = {air: u(new T.Vector3(.4, .87, 1.06)), gleam: u(6), damp: u(
 export function createLens(canvas, scene, camera, moon, match, taper) {
   const passes = []
   const pass = (uniforms, fragmentShader) => passes[passes.push(new T.ShaderMaterial({uniforms, vertexShader: full, fragmentShader: 'varying vec2 vUv;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false})) - 1]
-  const renderer = new T.WebGLRenderer({canvas, powerPreference: 'high-performance', alpha: false, antialias: false})
+  const renderer = new T.WebGLRenderer({canvas, powerPreference: 'high-performance', alpha: false, antialias: false, depth: false, stencil: false})
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.toneMapping = T.NoToneMapping
   renderer.info.autoReset = false
   const half = {type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false, stencilBuffer: false}
   const frame = new T.WebGLRenderTarget(4, 4, {type: T.HalfFloatType, samples: Number(new URLSearchParams(location.search).get('aa')) || LOOK.samples, depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType)})
-  const fog = new T.WebGLRenderTarget(4, 4, half), whole = new T.WebGLRenderTarget(4, 4, half), pre = new T.WebGLRenderTarget(4, 4, half), rough = pre.clone(), bokeh = pre.clone()
+  // `fog` is last read by mWhole, while `rough` is first written by mBokeh: non-overlapping lifetimes share one half-res RGBA16F target.
+  const fog = new T.WebGLRenderTarget(4, 4, half), whole = new T.WebGLRenderTarget(4, 4, half), pre = new T.WebGLRenderTarget(4, 4, half), rough = fog, bokeh = pre.clone()
   const mips = Array.from({length: 5}, () => new T.WebGLRenderTarget(4, 4, half)), ups = Array.from({length: 4}, () => new T.WebGLRenderTarget(4, 4, half))
   const near = camera.near, far = camera.far
   const common = {frame: u(whole.texture), depth: u(frame.depthTexture), pixel: u(new T.Vector2()), sharp: u(new T.Vector2(.1, .1)), aperture: u(1), time: u(0)}
@@ -215,17 +272,26 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     if (w === W && h === H) return
     W = w; H = h; renderer.setSize(w, h, false); frame.setSize(w, h); steady.resize(w, h)
     const hw = w >> 1, hh = h >> 1
-    whole.setSize(w, h); for (const t of [pre, rough, bokeh, fog]) t.setSize(hw, hh)
+    whole.setSize(w, h); for (const t of [pre, bokeh, fog]) t.setSize(hw, hh)
     mips.forEach((t, i) => t.setSize(Math.max(1, w >> i + 2), Math.max(1, h >> i + 2))); ups.forEach((t, i) => t.setSize(Math.max(1, w >> i + 2), Math.max(1, h >> i + 2)))
     common.pixel.value.set(1 / w, 1 / h); mBokeh.uniforms.ratio.value = h / w
     camera.aspect = w / h; camera.updateProjectionMatrix()
   }
   resize(); addEventListener('resize', resize)
   // The tea light nearest to the action throws live shadows, but only of what moves: the rest is in the bake.
-  const only = new T.Camera(), whoever = new T.Camera(), shadows = renderer.shadowMap.render.bind(renderer.shadowMap); only.layers.set(ACTORS)
+  const only = new T.Camera(), whoever = new T.Camera(), shadows = renderer.shadowMap.render.bind(renderer.shadowMap), activeLights = []; only.layers.set(ACTORS)
+  let rehearsing = false
   renderer.shadowMap.render = (lights, scene, camera) => {
-    const all = renderer.shadowMap.needsUpdate, {mask} = camera.layers; whoever.layers.mask = mask | (mask & 1) << SHADE; shadows(lights.filter(l => l !== taper), scene, whoever)
-    if (taper.intensity > 0 && lights.includes(taper)) { taper.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadows([taper], scene, only); renderer.shadowMap.needsUpdate = all && renderer.shadowMap.needsUpdate }
+    const all = renderer.shadowMap.needsUpdate, {mask} = camera.layers; whoever.layers.mask = mask | (mask & 1) << SHADE
+    activeLights.length = 0; let hasTaper = false
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i]
+      if (l === taper) { hasTaper = true; continue }
+      if (l === match && !rehearsing && match.intensity <= 0) continue
+      activeLights.push(l)
+    }
+    shadows(activeLights, scene, whoever)
+    if (taper.intensity > 0 && hasTaper) { taper.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shadows([taper], scene, only); renderer.shadowMap.needsUpdate = all && renderer.shadowMap.needsUpdate }
   }
   // A flame throws its shadows into six pictures, and fur and crumbs say for each how many of them are in it. For none of them nothing is handed over.
   const direct = renderer.renderBufferDirect; renderer.renderBufferDirect = function (eye, from, geometry, material, object, group) { if (geometry.instanceCount !== 0 && object.count !== 0) direct.call(this, eye, from, geometry, material, object, group) }
@@ -256,12 +322,13 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     if (disposed) return
     const had = new Set(renderer.info.programs), into = (t, job) => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(t); job(); renderer.setRenderTarget(was) }
     if (pause) {
-      const seen = new Set(), list = []; let start = performance.now(); things.traverse(o => { if (o.material && !seen.has(o.material)) { seen.add(o.material); list.push(o) } })
+      const seen = new Set(), list = []; let start = performance.now()
+      things.traverse(o => { if (!o.material || !o.geometry) return; const key = pipelineKey(o); if (!seen.has(key)) { seen.add(key); list.push(o) } })
       for (const o of list) { if (disposed) return; into(frame, () => renderer.compile(o, camera, scene)); if (performance.now() - start > 8) { await pause(); if (disposed) return; start = performance.now() } }
     }
     if (disposed) return
     const kinds = new T.Group(), end = new T.Group(); for (const m of passes) (m === mEnd ? end : kinds).add(new T.Mesh(quad.geometry, m))
-    into(frame, () => { renderer.compile(things, camera, scene); renderer.compile(kinds, flat) }); into(null, () => renderer.compile(end, flat))
+    into(frame, () => { if (!pause) renderer.compile(things, camera, scene); renderer.compile(kinds, flat) }); into(null, () => renderer.compile(end, flat))
     for (;;) { if (disposed) return; const list = renderer.info.programs.filter(p => !had.has(p)), done = list.filter(p => p.isReady()).length; onPart(list.length ? done / list.length : 1); if (done === list.length) return; await new Promise(r => setTimeout(r, 30)) }
   }
   // The first time something is drawn it costs far more than ever after, on a phone a third of a second. So each kind of
@@ -269,28 +336,36 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
   // `shadows` draws the shadow it throws on the way, too.
   async function rehearse(things, lights, sky, pause, {tell = () => {}, shadows = false} = {}) {
     const eye = camera.clone(), all = lights, spot = new T.WebGLRenderTarget(4, 4, {type: T.HalfFloatType, samples: frame.samples, depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType)})
-    const bare = scene.background, auto = renderer.shadowMap.autoUpdate, target = renderer.getRenderTarget()
+    const bare = scene.background, auto = renderer.shadowMap.autoUpdate, target = renderer.getRenderTarget(), hadShadow = new Set()
     eye.layers.set(5); for (const l of all) l.layers.enable(5)
-    let start = performance.now(), done = 0
+    let start = performance.now(), done = 0, first = true
+    rehearsing = true
     try {
       for (const o of things) {
         if (disposed) return
-        const culled = o.frustumCulled, count = o.count, up = []; for (let p = o; p && p !== scene; p = p.parent) if (!p.visible) { p.visible = true; up.push(p) }
-        o.frustumCulled = false; if (count === 0) o.count = 1; o.layers.enable(5); renderer.shadowMap.autoUpdate = shadows && o.castShadow; scene.background = sky
-        try { renderer.setRenderTarget(spot); renderer.render(scene, eye) } finally { renderer.setRenderTarget(target); renderer.shadowMap.autoUpdate = auto; scene.background = bare; for (const p of up) p.visible = false; o.frustumCulled = culled; if (count === 0) o.count = 0; o.layers.disable(5) }
-        tell(++done / things.length); if (performance.now() - start > 8) { await pause(); start = performance.now() }
+        const culled = o.frustumCulled, count = o.count, inst = o.geometry?.isInstancedBufferGeometry ? o.geometry.instanceCount : null
+        const up = []; for (let p = o; p && p !== scene; p = p.parent) if (!p.visible) { p.visible = true; up.push(p) }
+        let doShadow = false
+        if (shadows && o.castShadow) {
+          const sk = shadowKey(o)
+          if (!hadShadow.has(sk)) { hadShadow.add(sk); doShadow = true }
+        }
+        o.frustumCulled = false; if (count === 0) o.count = 1; if (inst === 0) o.geometry.instanceCount = 1; o.layers.enable(5)
+        renderer.shadowMap.autoUpdate = doShadow; scene.background = first ? sky : null; first = false
+        try { renderer.setRenderTarget(spot); renderer.render(scene, eye) } finally { renderer.setRenderTarget(target); renderer.shadowMap.autoUpdate = auto; scene.background = bare; for (const p of up) p.visible = false; o.frustumCulled = culled; if (count === 0) o.count = 0; if (inst === 0) o.geometry.instanceCount = 0; o.layers.disable(5) }
+        tell(++done / things.length); if (performance.now() - start > 8) { await pause(); if (disposed) return; start = performance.now() }
       }
-    } finally { for (const l of all) l.layers.disable(5); spot.depthTexture.dispose(); spot.dispose() }
+    } finally { rehearsing = false; for (const l of all) l.layers.disable(5); spot.depthTexture.dispose(); spot.dispose() }
   }
   // Hold the frame rate by moving resolution in small steps.
-  const pace = createPace()
+  const pace = createPace(), sizeOut = [0, 0]
   function adapt(ms) { const q = pace(ms); if (q !== quality) { quality = q; resize() } }
   function dispose() {
     if (disposed) return
     disposed = true
     removeEventListener('resize', resize)
     frame.depthTexture?.dispose()
-    for (const t of [frame, fog, whole, pre, rough, bokeh, ...mips, ...ups]) t.dispose()
+    for (const t of [frame, fog, whole, pre, bokeh, ...mips, ...ups]) t.dispose()
     steady.dispose()
     quad.geometry.dispose()
     for (const m of passes) m.dispose()
@@ -298,5 +373,5 @@ export function createLens(canvas, scene, camera, moon, match, taper) {
     mFog.uniforms.drift.value = null
     disposeDrift()
   }
-  return {renderer, render, resize, adapt, warm, rehearse, dispose, forget: steady.forget, size: () => [W, H], quality: () => quality}
+  return {renderer, render, resize, adapt, warm, rehearse, dispose, forget: steady.forget, size: () => (sizeOut[0] = W, sizeOut[1] = H, sizeOut), quality: () => quality}
 }

@@ -163,9 +163,11 @@ export function disposeScene(scene) {
   const materials = new Set()
   const textures = new Set()
   const lights = new Set()
+  const skeletons = new Set()
 
   scene.traverse?.(obj => {
     if (obj.geometry && typeof obj.geometry.dispose === 'function') geometries.add(obj.geometry)
+    if (obj.skeleton && typeof obj.skeleton.dispose === 'function') skeletons.add(obj.skeleton)
     if (obj.material) {
       const list = Array.isArray(obj.material) ? obj.material : [obj.material]
       for (const m of list) {
@@ -182,6 +184,7 @@ export function disposeScene(scene) {
   scene.environment = null
   scene.background = null
 
+  for (const s of skeletons) { try { s.dispose?.() } catch {} }
   for (const g of geometries) { try { g.dispose?.() } catch {} }
   for (const t of textures) { try { t.dispose?.() } catch {} }
   for (const m of materials) { try { m.dispose?.() } catch {} }

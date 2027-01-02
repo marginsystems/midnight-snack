@@ -62,12 +62,40 @@ function haired(m) {
 
 export function createHero(scene, bvh, kit) {
   const rig = new T.Group(), actor = kit.man.scene; rig.add(actor); scene.add(rig); rig.matrixWorldAutoUpdate = true
-  const face = actor.getObjectByName('Eyes'), pieces = []; kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_') && !/Hood/.test(o.name)) pieces.push(o) }) // a nightcap instead of the hood
-  for (const p of pieces) { p.bind(face.skeleton, face.bindMatrix); face.parent.add(p); const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]; if (/Ranger/.test(p.material.name) && dye) p.material = dyed(p.material, dye); else lit(p.material, {bounceScale: 1.2, spill: .6, edge: 2.4}) }
+  const face = actor.getObjectByName('Eyes'), pieces = [], oldSkeletons = new Set(), replacedMats = new Set()
+  kit.ranger.scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith('Ranger_') && !/Hood/.test(o.name)) pieces.push(o) }) // a nightcap instead of the hood
+  for (const p of pieces) {
+    if (p.skeleton) oldSkeletons.add(p.skeleton)
+    p.bind(face.skeleton, face.bindMatrix); face.parent.add(p)
+    const name = p.name.replace('Ranger_', '').replace(/_1$|_2$/, m => p.name.includes('Belt') ? m : ''), dye = DYE[name] || DYE[name.split('_')[0]]
+    if (/Ranger/.test(p.material.name) && dye) { replacedMats.add(p.material); p.material = dyed(p.material, dye) }
+    else lit(p.material, {bounceScale: 1.2, spill: .6, edge: 2.4})
+  }
   actor.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.layers.enable(ACTORS); if (!pieces.includes(o)) lit(o.material, {bounceScale: 1.2, spill: .6, edge: 2.4}); if (o.name === 'Head_1') haired(o.material) })
+  // Dispose unused kit.ranger resources (hood, unused skeletons) and overwritten MI_Ranger without touching textures still referenced by actor.
+  const usedGeo = new Set(), usedMat = new Set(), usedTex = new Set(), usedSkel = new Set()
+  const recordTextures = m => { for (const v of Object.values(m)) if (v?.isTexture) usedTex.add(v) }
+  actor.traverse(o => {
+    if (o.geometry) usedGeo.add(o.geometry)
+    if (o.skeleton) usedSkel.add(o.skeleton)
+    if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { usedMat.add(m); recordTextures(m) }
+  })
+  const dropGeo = new Set(), dropMat = new Set(), dropTex = new Set(), dropSkel = new Set()
+  for (const sk of oldSkeletons) if (!usedSkel.has(sk)) dropSkel.add(sk)
+  for (const m of replacedMats) if (!usedMat.has(m)) { dropMat.add(m); for (const v of Object.values(m)) if (v?.isTexture && !usedTex.has(v)) dropTex.add(v) }
+  kit.ranger.scene.traverse(o => {
+    if (o.geometry && !usedGeo.has(o.geometry)) dropGeo.add(o.geometry)
+    if (o.skeleton && !usedSkel.has(o.skeleton)) dropSkel.add(o.skeleton)
+    if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && !usedMat.has(m)) { dropMat.add(m); for (const v of Object.values(m)) if (v?.isTexture && !usedTex.has(v)) dropTex.add(v) }
+  })
+  for (const sk of dropSkel) sk.dispose?.()
+  for (const g of dropGeo) g.dispose?.()
+  for (const t of dropTex) t.dispose?.()
+  for (const m of dropMat) m.dispose?.()
   // For a shadow it does not matter who wears what. All of it together is one thing to draw instead of twelve, and every flame draws it six times.
   const worn = []; actor.traverse(o => { if (!o.isSkinnedMesh) return; o.castShadow = false; const g = new T.BufferGeometry(); for (const k of ['position', 'skinIndex', 'skinWeight']) g.setAttribute(k, o.geometry.attributes[k]); worn.push(g.setIndex(o.geometry.index)) })
-  const shade = new T.SkinnedMesh(mergeGeometries(worn), face.material); shade.bind(face.skeleton, face.bindMatrix); shade.castShadow = true; shade.frustumCulled = false; shade.layers.set(ACTORS); shade.layers.enable(SHADE); face.parent.add(shade)
+  const shade = new T.SkinnedMesh(mergeGeometries(worn), face.material); for (const g of worn) g.dispose()
+  shade.bind(face.skeleton, face.bindMatrix); shade.castShadow = true; shade.frustumCulled = false; shade.layers.set(ACTORS); shade.layers.enable(SHADE); face.parent.add(shade)
   const clips = Object.fromEntries(CLIPS.map(n => [n, fitClip(kit[n].animations[0], kit[n].scene, actor)])), contact = strideContact(actor)
   const motion = characterMotion(actor, {idle: clips.Idle_Loop, gaits: [{clip: clips.Walk_Loop, groundSpeed: 1.04, shortSpeed: .93}, {clip: clips.Jog_Fwd_Loop, groundSpeed: 5.6, jog: true, shortSpeed: 3.6}, {clip: clips.Sprint_Loop, groundSpeed: 8.6, jog: true, shortSpeed: 7}], contact})
   // For someone this small the match is as thick as a fence post, so it takes both hands. The arms are solved from where it is.
@@ -80,7 +108,7 @@ export function createHero(scene, bvh, kit) {
     const shut = new T.Quaternion().fromArray(t.values, 0); if (f[1] !== 'thumb') turned(shut, {'01': -1.1, '02': .05, '03': -.75}[f[2]] || 0)
     arms[0].fingers.push([bone(name), shut]); arms[1].fingers.push([bone(name.slice(0, -1) + 'l'), new T.Quaternion(shut.x, -shut.y, -shut.z, shut.w)])
   }
-  const hand = bone('hand_r'), palm = bone('middle_01_r'), chest = bone('spine_03'), head = bone('Head'), match = createMatch(scene), guard = createGuard(bone, face.skeleton, clips.Crouch_Idle_Loop, bvh)
+  const hand = bone('hand_r'), palm = bone('middle_01_r'), chest = bone('spine_03'), head = bone('Head'), footL = bone('foot_l'), footR = bone('foot_r'), match = createMatch(scene), guard = createGuard(bone, face.skeleton, clips.Crouch_Idle_Loop, bvh)
   const pos = new V(), vel = new V(), look = new V(), grip = new V(), tip = new V(), pole = new V(0, 1, 0), swing = new V(), aside = new V(), was = new V(), a = new V(), b = new V(), n = new V(), wish = new V(), ray = new T.Ray(), seg = new T.Line3(), box = new T.Box3(), hit = new V(), near = new V(), q = new T.Quaternion(), m = new T.Matrix4()
   const s = {rig, actor, pos, vel, yaw: 0, tip, match, state: 'move', since: 0, safe: 0, floor: 0, carry: 1, aim: 0, low: .315, wick: new V(), held: true, chest: new V(), head: new V(), speed: 0, dir: new V(), others: [], bones: {hand, chest, head}, guard, glow: new V(), foe: null, eased: false, spin: 0, turning: false, dispose() { motion.dispose() }}
   const capsules = [['pelvis', [0, 0, 0], 'spine_03', 3], ['Head', [0, 0, 0], null, 3], ['thigh_l', [0, 0, 0], 'calf_l', 1.7], ['calf_l', [0, 0, 0], 'foot_l', 1.5], ['thigh_r', [0, 0, 0], 'calf_r', 1.7], ['calf_r', [0, 0, 0], 'foot_r', 1.5], ['upperarm_l', [0, 0, 0], 'lowerarm_l', 1.3], ['lowerarm_l', [0, 0, 0], 'hand_l', 1.3], ['upperarm_r', [0, 0, 0], 'lowerarm_r', 1.4], ['lowerarm_r', [0, 0, 0], 'hand_r', 1.5]]
@@ -180,6 +208,6 @@ export function createHero(scene, bvh, kit) {
       cape.update(Math.max(dt, 1e-4), s.state === 'roll' || s.state === 'dead' ? 1 : 0); nightcap.update(Math.max(dt, 1e-4))
     },
     // What darkens the table under it.
-    shade(set) { bone('foot_l').getWorldPosition(a); set(a, .0011); bone('foot_r').getWorldPosition(a); set(a, .0011); set(a.copy(pos).setY(pos.y + .005), .0022) }
+    shade(set) { footL.getWorldPosition(a); set(a, .0011); footR.getWorldPosition(a); set(a, .0011); set(a.copy(pos).setY(pos.y + .005), .0022) }
   })
 }

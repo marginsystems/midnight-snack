@@ -31,8 +31,16 @@ export function createEnding(camera, bvh, cam, flames) {
   const wide = (p, y, need) => EIGHT.every(w => { ray.origin.copy(p).setY(y); ray.direction.set(Math.sin(w), 0, Math.cos(w)); const h = bvh.raycastFirst(ray, T.DoubleSide); return !h || h.distance > need })
   // Low things such as the rim of a plate are found from above, tall ones from the side. What hangs higher than a spider is in nobody's way.
   const roomy = (p, need) => Math.abs(p.x) < .79 && Math.abs(p.z) < .43 && bare(p.x, p.z) && wide(p, .018, need) && wide(p, .03, need) && EIGHT.every(w => bare(p.x + Math.sin(w) * need, p.z + Math.cos(w) * need))
-  const seats = flames.map(f => Array.from({length: SEATS}, (_, i) => { const w = i / SEATS * Math.PI * 2; return {w, at: new V(f.x + Math.sin(w) * SEAT, 0, f.z + Math.cos(w) * SEAT)} }).filter(p => roomy(p.at, LEGS) && bare(p.at.x, p.at.z, .5)))
-  const ways = createWays(bvh, flames)
+  let seats = null, ways = null
+  const seatFor = i => {
+    if (!seats) seats = Array(flames.length).fill(null)
+    if (!seats[i]) {
+      const f = flames[i]
+      seats[i] = Array.from({length: SEATS}, (_, k) => { const w = k / SEATS * Math.PI * 2; return {w, at: new V(f.x + Math.sin(w) * SEAT, 0, f.z + Math.cos(w) * SEAT)} }).filter(p => roomy(p.at, LEGS) && bare(p.at.x, p.at.z, .5))
+    }
+    return seats[i]
+  }
+  const ensureWays = () => (ways ||= createWays(bvh, flames))
   const views = VIEWS.map(list => list.map(([w, up, good]) => ({w, up, good}))), stand = (f, {w, up}, end, to) => to.set(f.x + Math.sin(w) * end.off, up * end.lift, f.z + Math.cos(w) * end.off)
   // What can be seen of them from where the lens will be? A matchbox is taller than a spider. On a tall screen it stands further off and higher.
   const seen = (f, v, end) => { stand(f, v, end, at); return p => [.012, .024].every(y => !blocked(at, a.copy(p.at).setY(y))) }
@@ -60,7 +68,7 @@ export function createEnding(camera, bvh, cam, flames) {
   // A view from which whoever lit the candle stands beside it, and a place for the spider on the other side of the flame, beside it or behind it, where
   // the light falls on its face. The shorter its way there, the better.
   function choose(hero, i, beast) {
-    const f = flames[i], hidden = unseen(beast), angle = p => Math.atan2(p.x - f.x, p.z - f.z), h = angle(hero.pos), l = angle(camera.position), short = known.get(end)[i], {long} = ways(i, beast, hero.pos, camera.position); let view = views[i][0], seat = null, door = null, way = null, most = -99
+    const f = flames[i], hidden = unseen(beast), angle = p => Math.atan2(p.x - f.x, p.z - f.z), h = angle(hero.pos), l = angle(camera.position), short = known.get(end)[i], {long} = ensureWays()(i, beast, hero.pos, camera.position); let view = views[i][0], seat = null, door = null, way = null, most = -99
     for (const [j, v] of views[i].entries()) for (const {p, starts} of short[j]) {
       const off = wrap(h - v.w), other = -wrap(p.w - v.w) * (Math.sign(off) || 1); if (other < .6 || other > 2.3) continue
       way = starts.find(d => past(d, p.at, hero.pos) > .052)
@@ -80,8 +88,12 @@ export function createEnding(camera, bvh, cam, flames) {
   }
   // How close does somebody who runs from p to q come to r?
   const past = (p, q, r) => { const x = q.x - p.x, z = q.z - p.z, t = clamp(((r.x - p.x) * x + (r.z - p.z) * z) / (x * x + z * z || 1), 0, 1); return Math.hypot(p.x + x * t - r.x, p.z + z * t - r.z) }
-  const known = new Map(), shape = () => { const tall = camera.aspect < .9, end = tall ? LAST.tall : LAST.wide; if (!known.has(end)) known.set(end, flames.map((f, i) => views[i].map(v => seats[i].filter(seen(f, v, end)).map(p => ({p, starts: doors(v.w, p.at, f, end, tall ? .56 : 1.78)}))))); return end } // sixteen to nine, either way up
-  shape()
+  const known = new Map(), shape = i => {
+    const tall = camera.aspect < .9, end = tall ? LAST.tall : LAST.wide
+    let byCandle = known.get(end); if (!byCandle) { byCandle = Array(flames.length).fill(null); known.set(end, byCandle) }
+    if (!byCandle[i]) { const f = flames[i], list = seatFor(i); byCandle[i] = views[i].map(v => list.filter(seen(f, v, end)).map(p => ({p, starts: doors(v.w, p.at, f, end, tall ? .56 : 1.78)}))) }
+    return end
+  } // sixteen to nine, either way up
   return {
     get way() { return {best, least, next} },
     unseen,
@@ -89,9 +101,9 @@ export function createEnding(camera, bvh, cam, flames) {
     side(p, i) { const f = flames[i], h = Math.atan2(p.x - f.x, p.z - f.z), {w} = views[i].reduce((a, b) => b.good - amiss(wrap(h - b.w)) > a.good - amiss(wrap(h - a.w)) ? b : a); return wrap(h - w) > 0 ? 1 : -1 },
     // hero lit candle number i. Says where the spider, which is at `beast` now, is going to sit, how to get there from anywhere, and where it may come from when nobody is looking.
     begin(hero, i, beast) {
-      end = shape(); const f = flames[i], {view: {w, up}, seat, door} = choose(hero, i, beast); from.copy(camera.position); camera.getWorldDirection(dir); ahead.copy(from).addScaledVector(dir, from.distanceTo(hero.chest)); back.copy(dir).setY(0).normalize().negate(); right.set(back.z, 0, -back.x)
+      end = shape(i); const f = flames[i], {view: {w, up}, seat, door} = choose(hero, i, beast); from.copy(camera.position); camera.getWorldDirection(dir); ahead.copy(from).addScaledVector(dir, from.distanceTo(hero.chest)); back.copy(dir).setY(0).normalize().negate(); right.set(back.z, 0, -back.x)
       aside.set(Math.cos(w), 0, -Math.sin(w)); stand(f, {w, up}, end, last); aim.set(f.x, .012 + end.up, f.z); slide = end.aside[(seat.x - f.x) * aside.x + (seat.z - f.z) * aside.z < 0 ? 0 : 1]
-      across.subVectors(last, from).setY(0).normalize(); across.set(-across.z, 0, across.x); who.copy(hero.pos); who.y += .016; fire.copy(f).setY(f.y + .002); fov = camera.fov; near = cam.near; far = cam.back; open = cam.open; next = 0; best = null; least = 1e9; before = 0; shove.set(0, 0, 0); shoved.set(0, 0, 0); return {seat, door, path: p => ways(i, p, hero.pos, camera.position).to(seat)}
+      across.subVectors(last, from).setY(0).normalize(); across.set(-across.z, 0, across.x); who.copy(hero.pos); who.y += .016; fire.copy(f).setY(f.y + .002); fov = camera.fov; near = cam.near; far = cam.back; open = cam.open; next = 0; best = null; least = 1e9; before = 0; shove.set(0, 0, 0); shoved.set(0, 0, 0); return {seat, door, path: p => ensureWays()(i, p, hero.pos, camera.position).to(seat)}
     },
     step(t, time, beast) {
       while (next < WAYS.length * Math.min(1, t / HOLD + .04) && (least > GOOD || next < 45)) judge(WAYS[next++]) // a few per picture, and done before it sets off

@@ -37,11 +37,25 @@ function spine(c, [title, below, number, sign]) {
   c.font = `800 ${number.length > 3 ? 7.4 : 9}px Fraunces, Georgia, serif`; c.fillText(number, (CORDS[2] + CORDS[3]) / 2, HIGH / 2 + 3.1)
 }
 
-// One row for each book, the bottom one first, white on black: how much gold there is.
-export async function printSpines(wide = 4096) {
-  await Promise.all(['800 100px Fraunces', 'italic 600 100px Fraunces'].map(f => document.fonts?.load(f, 'Spiders XVI'))).catch(() => {})
-  const k = wide / LONG, tall = Math.round(HIGH * k), canvas = document.createElement('canvas'); canvas.width = wide; canvas.height = tall * TITLES.length
+function drawSpines(canvas, wide) {
+  const k = wide / LONG, tall = Math.round(HIGH * k)
+  canvas.width = wide; canvas.height = tall * TITLES.length
   const c = canvas.getContext('2d', {alpha: false}); c.fillStyle = '#000'; c.fillRect(0, 0, canvas.width, canvas.height); c.fillStyle = c.strokeStyle = '#fff'
   TITLES.forEach((t, i) => { c.save(); c.beginPath(); c.rect(0, i * tall, wide, tall); c.clip(); c.translate(0, i * tall); c.scale(k, k); spine(c, t); c.restore() })
-  return Object.assign(new T.CanvasTexture(canvas), {format: T.RedFormat, flipY: false, anisotropy: 8, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter})
+  return canvas
+}
+
+// One row for each book, the bottom one first, white on black: how much gold there is.
+export async function printSpines(wide = 4096, makeCanvas = () => document.createElement('canvas')) {
+  await Promise.all(['800 100px Fraunces', 'italic 600 100px Fraunces'].map(f => typeof document !== 'undefined' && document.fonts?.load(f, 'Spiders XVI'))).catch(() => {})
+  const canvas = drawSpines(makeCanvas(), wide)
+  const tex = Object.assign(new T.CanvasTexture(canvas), {format: T.RedFormat, flipY: false, anisotropy: 8, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter})
+  tex.release = () => { canvas.width = canvas.height = 0 }
+  tex.redraw = () => { drawSpines(canvas, wide); tex.needsUpdate = true }
+  tex.upload = renderer => {
+    if (!canvas.width || !canvas.height) tex.redraw()
+    renderer.initTexture(tex)
+    tex.release()
+  }
+  return tex
 }

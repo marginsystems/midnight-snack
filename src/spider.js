@@ -1,6 +1,7 @@
 // The whole animal is made here: no model file, no animation clips.
 // Units inside this file are millimetres. +Z is forward, +Y is up.
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {grow, furMesh, wind, puff} from './hair.js'
 import {FILLED, crushable, folding, folded, flattened, bendTo, mix, pose as posed, BLOW, LIFTED} from './crushed.js'
 import {lit} from './light.js'
@@ -153,13 +154,16 @@ function jawFur(s, count, random) {
 
 // ---------- limbs ----------
 // A segment runs along +Y from its joint.
-function limb(length, r0, r1, material) {
+function limbGeo(length, r0, r1) {
   const pts = []
   for (let i = 0; i <= 14; i++) {
     const t = i / 14, cap = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(t * 2 - 1), 7)))
     pts.push(new T.Vector2(Math.max(.001, lerp(r0, r1, t) * (1 + .16 * Math.sin(t * Math.PI)) * cap), t * length))
   }
-  const m = new T.Mesh(new T.LatheGeometry(pts, 14), material)
+  return new T.LatheGeometry(pts, 14)
+}
+function limbMesh(geo, material) {
+  const m = new T.Mesh(geo, material)
   m.castShadow = m.receiveShadow = true
   return m
 }
@@ -176,8 +180,26 @@ function limbFur(length, r0, r1, count, hair, colour, random, fringe = 0, cap = 
     o.width = guard ? .022 : lerp(.032, .05, random())
   }, random)
 }
+function palpFur(length, r0, r1, count, cap, tipCount, colour, random) {
+  const tipY = length - r1 * .55
+  return grow(count + cap + tipCount, (i, o) => {
+    if (i < count) {
+      const t = (i + random()) / count, a = random() * Math.PI * 2, r = lerp(r0, r1, t) * (1 + .16 * Math.sin(t * Math.PI)) * .92
+      o.normal.set(Math.cos(a), 0, Math.sin(a)); o.root.copy(o.normal).multiplyScalar(r).setY(t * length)
+      o.lean.set((random() - .5) * .5, .9, (random() - .5) * .5)
+      colour(t, o.tint, random())
+      const guard = random() < .05
+      o.length = .85 * (.45 + random() * .75) * (guard ? 1.9 : 1)
+      o.width = guard ? .022 : lerp(.032, .05, random())
+    } else if (i < count + cap) {
+      capHair((i - count) / cap, r0, .7, colour, random, o)
+    } else {
+      capHair((i - count - cap) / tipCount, r1 * .9, .8, colour, random, o)
+      o.root.y += tipY
+    }
+  }, random)
+}
 // Hair over the end of a segment, where two of them meet.
-const capFur = (r, count, hair, colour, random) => grow(count, (i, o) => capHair(i / count, r, hair, colour, random, o), random)
 function capHair(part, r, hair, colour, random, o) {
   const y = 1 - 2 * part, a = random() * Math.PI * 2, k = Math.sqrt(1 - y * y)
   o.normal.set(Math.cos(a) * k, y, Math.sin(a) * k); o.root.copy(o.normal).multiplyScalar(r * .9)
@@ -238,11 +260,20 @@ export function createSpider({density = 1, seed = 7} = {}) {
   })(eyeMat.onBeforeCompile)
   const rimMat = lit(new T.MeshStandardMaterial({color: 0x0a0706, roughness: .5}), {bounceScale: 1})
   const RIM = [[.9, .5], [.955, .5], [1.01, .42], [RIMMED, .26], [RIMMED, 0], [.98, -.35]].map(p => new T.Vector2(...p))
-  for (const [x, y, z, r, ...axis] of EYES) for (const s of [-1, 1]) {
-    const e = new T.Group(), lens = new T.Mesh(new T.SphereGeometry(r, 40, 28), eyeMat), rim = new T.Mesh(new T.LatheGeometry(RIM.map(p => p.clone().multiplyScalar(r)), 40).rotateX(Math.PI / 2), rimMat)
-    e.position.set(x * s, y, z); e.quaternion.setFromUnitVectors(new V(0, 0, 1), new V(axis[0] * s, axis[1], axis[2]).normalize())
-    lens.scale.z = .84; lens.position.z = .15 * r; lens.castShadow = rim.castShadow = rim.receiveShadow = true; e.add(lens, rim); head.add(e)
+  const rimGeos = [], rimPos = new V(), rimQuat = new T.Quaternion(), rimScale = new V(1, 1, 1), rimMat4 = new T.Matrix4(), fwd = new V(0, 0, 1)
+  for (const [x, y, z, r, ...axis] of EYES) {
+    const lensGeo = new T.SphereGeometry(r, 40, 28)
+    for (const s of [-1, 1]) {
+      const e = new T.Group(), lens = new T.Mesh(lensGeo, eyeMat)
+      rimPos.set(x * s, y, z); rimQuat.setFromUnitVectors(fwd, new V(axis[0] * s, axis[1], axis[2]).normalize())
+      e.position.copy(rimPos); e.quaternion.copy(rimQuat)
+      lens.scale.z = .84; lens.position.z = .15 * r; lens.castShadow = true; e.add(lens); head.add(e)
+      const rg = new T.LatheGeometry(RIM.map(p => p.clone().multiplyScalar(r)), 40).rotateX(Math.PI / 2)
+      rg.applyMatrix4(rimMat4.compose(rimPos, rimQuat, rimScale)); rimGeos.push(rg)
+    }
   }
+  const rims = new T.Mesh(mergeGeometries(rimGeos), rimMat); for (const g of rimGeos) g.dispose()
+  rims.castShadow = rims.receiveShadow = true; head.add(rims)
 
   // The jaws: two metallic green barrels side by side under the eyes, dark where they meet the face and
   // at the tip, with a fang folded across the end of each. Pale hair hangs over them from the face.
@@ -266,12 +297,12 @@ export function createSpider({density = 1, seed = 7} = {}) {
       [b, .6 * f, .36 * f, n(2100), .58, banded(-.2, .16), row === 0 ? .9 : .3],
       [c, .34 * f, .15 * f, n(1500), .36, banded(.4, .66), .2]
     ].map(([len, r0, r1, count, hair, tint, fringe]) => ({
-      len, r0, r1, fur: limbFur(len, r0, r1, count, hair, tint, random, fringe, n(520))
+      len, r0, r1, geo: limbGeo(len, r0, r1), fur: limbFur(len, r0, r1, count, hair, tint, random, fringe, n(520))
     }))
     for (const side of [1, -1]) {
       const bones = parts.map(p => {
         const g = new T.Group(); g.matrixAutoUpdate = false
-        g.add(limb(p.len, p.r0, p.r1, hide), furMesh(p.fur)); body.add(g)
+        g.add(limbMesh(p.geo, hide), furMesh(p.fur)); body.add(g)
         return g
       })
       legs.push({
@@ -284,15 +315,17 @@ export function createSpider({density = 1, seed = 7} = {}) {
 
   const pale = lit(new T.MeshStandardMaterial({color: 0x8a7458, roughness: .8}), {bounceScale: 1})
   const soft = (t, o, r) => o.copy(CREAM).lerp(RUST, r * .35)
+  const palpParts = [{len: 2.1, r0: .52, r1: .5}, {len: 2, r0: .55, r1: .62}].map(p => ({
+    ...p, geo: limbGeo(p.len, p.r0, p.r1), fur: palpFur(p.len, p.r0, p.r1, n(1100), n(420), p.len === 2 ? n(700) : 0, soft, random)
+  }))
   const palps = [1, -1].map(side => {
-    const parts = [{len: 2.1, r0: .52, r1: .5}, {len: 2, r0: .55, r1: .62}], bones = parts.map(({len, r0, r1}) => {
+    const bones = palpParts.map(p => {
       const g = new T.Group(); g.matrixAutoUpdate = false
-      g.add(limb(len, r0, r1, pale), furMesh(limbFur(len, r0, r1, n(1100), .85, soft, random, 0)), furMesh(capFur(r0, n(420), .7, soft, random)))
-      if (len === 2) { const tip = furMesh(capFur(r1 * .9, n(700), .8, soft, random)); tip.position.y = len - r1 * .55; g.add(tip) } // the brush at the end
+      g.add(limbMesh(p.geo, pale), furMesh(p.fur))
       head.add(g)
       return g
     })
-    return {side, bones, parts}
+    return {side, bones, parts: palpParts}
   })
 
   function aim(group, from, to, across) {
@@ -378,7 +411,7 @@ export function createSpider({density = 1, seed = 7} = {}) {
     if (state.dead) { state.dead = 0; state.risen = 1; ghost.at.copy(head.position); ghost.q.copy(tail.quaternion); ghost.p.copy(tail.position); ghost.s.copy(tail.scale); ghost.h.copy(head.quaternion); ghost.r.copy(head.scale); for (const l of legs) grasp(l, l.fallen ??= posed(), p => p, -RIDE) }
     // Turning from the results to the notebook, it gets up again rather than being whole from one frame to the next.
     const back = state.risen; let rise = 0; if (back) { state.risen = Math.max(0, back - dt / .9); rise = state.risen; crush.forEach(f => f(rise)); head.position.set(0, 0, 0); head.scale.setScalar(1).lerp(ghost.r, rise); tail.position.set(0, 0, -1) }
-    root.updateMatrixWorld(true)
+    root.updateWorldMatrix(true, false)
     inverse.copy(root.matrixWorld).invert()
     const v = pace.copy(velocity).transformDirection(inverse).multiplyScalar(velocity.length() * 1000) // mm/s, local
     const speed = v.length()

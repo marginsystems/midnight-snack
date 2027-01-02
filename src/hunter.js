@@ -29,7 +29,7 @@ export function createHunter(scene, bvh, fur, events) {
   spider.root.traverse(o => o.layers.enable(ACTORS))
   let onto = null; const body = createPlayer(shrunk(bvh), {jump() { events.leap() }, land() { onto?.() }, rescue() { s.lost = true }, back() {},
     hot: p => s.state === 'come' && Math.hypot(p.x * BIG - s.fire.x, p.z * BIG - s.fire.z) < .045}) // a candle that burns is nothing to climb on
-  const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray()
+  const pos = new V(), goal = new V(), way = new V(), a = new V(), b = new V(), c = new V(), prey = new V(), input = new T.Vector2(), aim = new V(), eyes = new V(), ray = new T.Ray(), spiderOpts = {grounded: true, push: false, flight: 0, velocity: body.vel, surface: body.foothold, open: body.open, wave: 0, near: 0, climb: 0, ready: 0, crouch: 0, lookYaw: 0, lookPitch: 0}
   const s = {spider, rig, pos, goal, body, state: 'away', since: 0, next: 0, anger: 0, pace: 1, lost: false, rested: 0, eye: null, ahead: new V(), ready: 0, crouch: 0, daze: 0, strike: false, eyes, face: new V(), forward: new V(), look: 0, side: 1, hops: 0, speed: 0, rush: .13, wave: 0, hush: false, fire: new V(), left: 9, stuck: 0, over: new V(), night: 0, came: 0, door: null, unseen: null, path: null, way: null}
   // The two halves of its body, for whoever walks into it.
   s.bulk = [[3.6, .0043], [-7.4, .0046]].map(([z, r]) => ({at: new V(0, 0, -9), z, r: r * BIG}))
@@ -141,9 +141,10 @@ export function createHunter(scene, bvh, fur, events) {
       body.update(own, input, s.yaw || 0); pos.copy(body.pos).multiplyScalar(BIG); s.speed = body.vel.length() * BIG * t
       const threat = s.state === 'crouch' || s.state === 'pose' ? 1 : 0, cosy = s.state === 'warm' ? .75 * smoothstep(s.since, .1, 1.3) * (1 - .5 * s.wave) : 0; s.ready = damp(s.ready, threat * (body.charging || s.state === 'pose' || s.since < s.next * .6 ? 1 : .6), threat ? 8 : 6, dt); s.crouch = damp(s.crouch, Math.max(threat * .85, body.landing, cosy), cosy ? 4 : 9, dt)
       // It turns its head to where the hero is before it turns its body.
-      a.copy(hero.chest).divideScalar(BIG); rig.scale.setScalar(1); rig.updateMatrixWorld(true); spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); spider.root.updateMatrixWorld(true); spider.root.worldToLocal(a); const side = clamp(Math.atan2(a.x, Math.abs(a.z)) * .6, -.24, .24) * aware
+      a.copy(hero.chest).divideScalar(BIG); rig.scale.setScalar(1); spider.root.position.copy(body.pos); spider.root.quaternion.copy(body.orientation); spider.root.updateWorldMatrix(true, false); spider.root.worldToLocal(a); const side = clamp(Math.atan2(a.x, Math.abs(a.z)) * .6, -.24, .24) * aware
       s.look = damp(s.look, side, 12, dt)
-      spider.update(own, {grounded: body.mode === 'ground' || body.mode === 'push', push: body.mode === 'push', flight: body.airTime / Math.max(.02, body.flight), velocity: body.vel, surface: body.foothold, open: body.open, wave: s.wave, near: body.near, climb: body.haul, ready: s.ready, crouch: clamp(s.crouch, 0, 1), lookYaw: s.look, lookPitch: 0})
+      spiderOpts.grounded = body.mode === 'ground' || body.mode === 'push'; spiderOpts.push = body.mode === 'push'; spiderOpts.flight = body.airTime / Math.max(.02, body.flight); spiderOpts.velocity = body.vel; spiderOpts.surface = body.foothold; spiderOpts.open = body.open; spiderOpts.wave = s.wave; spiderOpts.near = body.near; spiderOpts.climb = body.haul; spiderOpts.ready = s.ready; spiderOpts.crouch = clamp(s.crouch, 0, 1); spiderOpts.lookYaw = s.look; spiderOpts.lookPitch = 0
+      spider.update(own, spiderOpts)
       rig.scale.setScalar(BIG); rig.updateMatrixWorld(true); eyes.set(0, 1.2, 9.4).applyMatrix4(spider.head.matrixWorld); s.forward.copy(body.forward); for (const o of s.bulk) if (body.mode === 'air' || s.state === 'feast') o.at.y = -9; else o.at.set(0, .2, o.z).applyMatrix4(spider.root.matrixWorld)
       if (s.state === 'dart') s.face.subVectors(hero.pos, goal).setY(0).setLength(.02).add(goal).setY(eyes.y); else s.face.copy(eyes) // where its face is, or is about to be
     },

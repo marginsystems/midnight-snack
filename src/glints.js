@@ -7,7 +7,7 @@ export function createGlints(scene, level) {
   const eyes = make(4, `varying float vK;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4((vec3(${REMIX.hunter.eyeGlow.join()})*smoothstep(1.,.25,d)+vec3(1.,.95,.8)*smoothstep(.4,.05,d)*2.)*vK,1.);}`)
   const EYES = [[1.55, .35, 9.1, 1.32], [-1.55, .35, 9.1, 1.32], [3.35, 1.1, 7.9, .7], [-3.35, 1.1, 7.9, .7]]
   const disc = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, vertexShader: 'varying vec2 q;void main(){q=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 q;float lot(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lot(i),lot(i+vec2(1,0)),f.x),mix(lot(i+vec2(0,1)),lot(i+vec2(1,1)),f.x),f.y);}void main(){float d=length(q);float face=smoothstep(.2,.185,d)*(.62+.38*smoothstep(.25,.75,soft(q*13.)*.6+soft(q*31.)*.4)),halo=.05/(d*d*6.+.12)*smoothstep(1.,.3,d);gl_FragColor=vec4(vec3(.72,.86,1.)*(face*7.+halo*1.6),1.);}'}))
-  disc.position.set(...level.moon).normalize().multiplyScalar(9); disc.lookAt(0, .1, 0); disc.scale.setScalar(2.6); disc.renderOrder = -1; scene.add(disc)
+  disc.position.set(...level.moon).normalize().multiplyScalar(9); disc.lookAt(0, .1, 0); disc.scale.setScalar(2.6); disc.renderOrder = -1; scene.add(disc); disc.updateMatrixWorld(true); disc.matrixAutoUpdate = disc.matrixWorldAutoUpdate = false
   const p = new V(), to = new V(), dir = new V()
   return {
     disc,

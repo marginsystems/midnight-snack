@@ -19,7 +19,36 @@ function flake() { // a scale of crust, curled up at the edges
 // spots: x, z, how far around, how many
 const CRUMBS = [[-.075, .255, .1, 80], [-.3, .02, .16, 46], [.27, .2, .12, 46], [.02, -.3, .16, 40], [-.44, .17, .08, 26], [.05, .07, .14, 40]]
 const FLAKES = [[-.075, .235, .1, 22], [-.13, .13, .12, 14], [.09, .13, .1, 9], [-.36, .1, .09, 6]], SUGAR = [[.3, .055, .045, 150], [-.345, -.062, .034, 110], [.02, -.3, .03, 60], [.408, .15, .03, 50], [-.24, .1, .07, 60]]
-const REACH = .28 // metres. Further from the flame than this a crumb throws no shadow anybody could see
+const REACH = .28, REACH2 = REACH * REACH // metres. Further from the flame than this a crumb throws no shadow anybody could see
+
+// O(N) in-place partition placing every item with squared XZ distance < reachSq into [0, near).
+// Returns {near, changed} so callers only upload VBOs when REACH membership actually changes.
+export function partitionNear(set, fx, fz, reachSq = REACH2, prevNear = 0) {
+  const len = set.length
+  let changed = false
+  for (let i = 0; i < prevNear; i++) {
+    const e = set[i][0].elements, dx = e[12] - fx, dz = e[14] - fz
+    if (dx * dx + dz * dz >= reachSq) { changed = true; break }
+  }
+  if (!changed) {
+    for (let i = prevNear; i < len; i++) {
+      const e = set[i][0].elements, dx = e[12] - fx, dz = e[14] - fz
+      if (dx * dx + dz * dz < reachSq) { changed = true; break }
+    }
+  }
+  if (!changed) return {near: prevNear, changed: false}
+  let lo = 0, hi = len - 1
+  while (lo <= hi) {
+    const eLo = set[lo][0].elements, dxLo = eLo[12] - fx, dzLo = eLo[14] - fz
+    if (dxLo * dxLo + dzLo * dzLo < reachSq) { lo++; continue }
+    const eHi = set[hi][0].elements, dxHi = eHi[12] - fx, dzHi = eHi[14] - fz
+    if (dxHi * dxHi + dzHi * dzHi >= reachSq) { hi--; continue }
+    const tmp = set[lo]; set[lo] = set[hi]; set[hi] = tmp
+    lo++; hi--
+  }
+  return {near: lo, changed: true}
+}
+
 export function createLitter(scene, bvh) {
   const strewn = [], ray = new T.Ray(new V(), new V(0, -1, 0)), m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), s = new V(), p = new V(), color = new T.Color()
   const free = (x, z) => { ray.origin.set(x, .03, z); const h = bvh.raycastFirst(ray, T.DoubleSide); return h && h.point.y < .0012 && Math.abs(x) < .84 && Math.abs(z) < .46 }
@@ -29,7 +58,7 @@ export function createLitter(scene, bvh) {
     for (const [cx, cz, wide, n] of spots) for (let i = 0; i < n; i++) { const a = rnd() * 6.2832, d = wide * rnd() ** .7, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (free(x, z)) sets[k++ % shapes.length].push(place(x, z)) }
     shapes.forEach(([g, plain], i) => {
       const set = sets[i], mesh = new T.InstancedMesh(g, material, set.length), shade = new T.InstancedMesh(plain, material, set.length), one = {mesh, set, near: 0}; strewn.push(one); lay(one); shade.instanceMatrix = mesh.instanceMatrix
-      mesh.receiveShadow = shade.castShadow = true; shade.layers.set(SHADE); for (const o of [mesh, shade]) { o.computeBoundingSphere(); o.name = 'litter'; scene.add(o) }
+      mesh.receiveShadow = shade.castShadow = true; shade.layers.set(SHADE); for (const o of [mesh, shade]) { o.computeBoundingSphere(); o.name = 'litter'; scene.add(o); o.updateMatrixWorld(true); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false }
       shade.onBeforeShadow = (renderer, object, camera, sun) => { if (sun.isPerspectiveCamera) shade.count = one.near }; shade.onAfterShadow = () => { shade.count = set.length }
     })
   }
@@ -38,6 +67,16 @@ export function createLitter(scene, bvh) {
   strew(Array.from({length: 4}, flake), crust, FLAKES, (x, z) => { const r = between(.0022, .0058), over = rnd() < .3; return [new T.Matrix4().compose(p.set(x, over ? r * .3 : .0002, z), q.setFromEuler(e.set((over ? Math.PI : 0) + between(-.2, .2), rnd() * 6, between(-.16, .16), 'YXZ')), s.set(r, r * between(.7, 1.4), r)), color.setRGB(.5, .235, .07).lerp(new T.Color(.19, .07, .018), rnd() * .7).clone()] })
   const cube = new T.BoxGeometry(1, 1, 1); strew([[cube, cube]], sweet, SUGAR, (x, z) => { const r = between(.00028, .0006); return [new T.Matrix4().compose(p.set(x, r * .5, z), q.setFromEuler(e.set(rnd() < .7 ? 0 : rnd(), rnd() * 6, 0)), s.set(r, r * between(.7, 1), r * between(.8, 1.3))), color.setRGB(.86, .87, .9).clone()] })
   // The flame draws its shadows into six pictures. So whatever lies near it comes first in the row, and only that much of the row is drawn there.
-  const last = new V(9, 9, 9), far = ([{elements: e}]) => Math.hypot(e[12] - last.x, e[14] - last.z)
-  return flame => { if (last.distanceToSquared(flame) < .0004) return; last.copy(flame); for (const one of strewn) { one.set.sort((a, b) => far(a) - far(b)); one.near = one.set.filter(o => far(o) < REACH).length; lay(one) } }
+  const last = new V(9, 9, 9)
+  return flame => {
+    if (last.distanceToSquared(flame) < .0004) return
+    last.copy(flame)
+    const fx = flame.x, fz = flame.z
+    for (let i = 0; i < strewn.length; i++) {
+      const one = strewn[i], res = partitionNear(one.set, fx, fz, REACH2, one.near)
+      if (!res.changed) continue
+      one.near = res.near
+      lay(one)
+    }
+  }
 }
